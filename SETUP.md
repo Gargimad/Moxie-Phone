@@ -1,0 +1,118 @@
+# Moxie Mobile PWA — setup guide
+
+This is a **separate web/PWA client** for the existing Moxie PyQt6 project. It reuses the visual identity (original Moxie logos, hero image, Federo and Luxurious Roman fonts, and the light/dark palette) and targets the existing Appwrite database `moxie`.
+
+It is a responsive web app that can be installed from a supported mobile browser. It is not an Android APK or an iOS App Store binary.
+
+## What is included in this starter
+
+- Appwrite email/password sign-in and sign-out.
+- Volunteer and organization account creation through an Appwrite Function.
+- Lookup of migrated Moxie user records by email, preserving existing numeric `userID` values.
+- Volunteer profile read/update, opportunity browsing, signup rows, bookmarks, notifications, announcements, and organization membership display.
+- Responsive navigation based on the existing PyQt6 volunteer and organization navigation groups.
+- PWA manifest, service worker, install prompt, and basic static-asset caching.
+- Notification list reads the existing `notifications` table and refreshes while the app is open. The service worker can display a standards-based push payload, but **phone lock-screen push is not fully configured by this ZIP alone**; it requires a trusted push sender/subscription setup. See Notifications below.
+
+Some desktop-only workflows are intentionally not represented as finished: QR check-in, exports, calendar editing, volunteer matching algorithm, full organization reports/volunteer administration, imported-account activation, desktop OTP/MFA, and every one of the original 77 database methods. The PWA has placeholders where those workflows need careful porting.
+
+## 1. Configure the Appwrite web platform
+
+In the Appwrite Console, open your Moxie project:
+
+1. Add a **Web platform** for `localhost` for local development.
+2. Add another Web platform for the exact production hostname where you deploy the PWA.
+3. Keep your database ID as `moxie` and use the existing table IDs from the desktop migration.
+4. Confirm the existing `users`, `volunteer_profiles`, `organizations`, `opportunities`, `event_signups`, `notifications`, `bookmarks`, `org_members`, and `announcements` columns match the desktop schema.
+
+The browser app uses the Appwrite **client SDK**. Never put an Appwrite server API key in `.env`, React code, or a deployed PWA.
+
+## 2. Configure environment variables
+
+Copy `.env.example` to `.env` in this folder and fill in:
+
+```env
+VITE_APPWRITE_ENDPOINT=https://nyc.cloud.appwrite.io/v1
+VITE_APPWRITE_PROJECT_ID=YOUR_PROJECT_ID
+VITE_APPWRITE_DATABASE_ID=moxie
+VITE_APPWRITE_BOOTSTRAP_FUNCTION_ID=YOUR_FUNCTION_ID
+```
+
+The endpoint and project ID are public project configuration, not secrets. Do not add `APPWRITE_API_KEY` or `MOXIE_SERVER_API_KEY` to this file.
+
+## 3. Deploy the included bootstrap-user Appwrite Function
+
+The old Moxie tables use integer `userID` values as foreign keys. Appwrite Auth has its own string user ID. The included function creates the corresponding Moxie `users` row and role profile after Appwrite Auth creates a new account.
+
+Create an Appwrite Function with:
+
+- Runtime: Node.js 20 (or a compatible supported Node runtime)
+- Entrypoint: `src/main.js`
+- Install command: `npm install`
+- Execute access: authenticated users (Users) so a signed-in user can invoke it
+- Environment variable `MOXIE_DATABASE_ID=moxie`
+- Secret environment variable `MOXIE_SERVER_API_KEY` with a server API key that has only the required TablesDB row read/write permissions for the `users`, `volunteer_profiles`, and `organizations` tables
+
+For deployments that already expose `APPWRITE_API_KEY`, the function also accepts that variable as a fallback. Prefer `MOXIE_SERVER_API_KEY` and a narrowly scoped key.
+
+Upload the contents of `functions/bootstrap-user/` as the function source and deploy it. Copy its Function ID into `VITE_APPWRITE_BOOTSTRAP_FUNCTION_ID`.
+
+The function verifies that the authenticated caller ID matches the Auth ID in the request. It creates a Moxie numeric userID on the server and creates a role profile row. It stores the marker `APPWRITE_AUTH_MANAGED` in the legacy `password` column because the old schema may require that field; **this is not the user's password and must never be used for authentication**. Appwrite Auth is the sole password authority for new PWA accounts.
+
+The numeric allocator uses random IDs plus a collision check because the existing schema does not have a sequence/counter table. If you later add a dedicated sequence mechanism, replace this allocator with that stronger approach before high-volume use.
+
+## 4. Set table and row permissions deliberately
+
+This is essential. A table permission that grants all authenticated users read/write access can expose private volunteer profile information. Do not simply grant broad access to every table.
+
+Recommended direction:
+
+- Public opportunity discovery: grant only the read access needed for public opportunity rows.
+- `users`: each user should only read their own row; server function creates rows.
+- `volunteer_profiles`: owner-only read/update; organization access should be mediated by trusted workflows or narrowly scoped row permissions.
+- `notifications`: only the matching user should read/update their own notifications.
+- `bookmarks`, `event_signups`: only the matching user should access their own rows; organization-specific views need explicit permissions.
+- `organizations` and `announcements`: grant public read only if those records are intended to be public; restrict writes to organization owners/admin workflows.
+
+The included function gives the new user's own profile row owner read/update permissions and the user's row owner read permission. Existing migrated rows may need row permissions added before the PWA can see them. Table/row permissions must be checked in Appwrite Console before real users test the PWA.
+
+## 5. Install and run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (usually `http://localhost:5173`). The localhost Web platform must exist in Appwrite.
+
+Build for deployment:
+
+```bash
+npm run build
+npm run preview
+```
+
+Deploy the generated `dist/` folder to an HTTPS static host. The manifest and service worker require HTTPS in production (localhost is allowed for development).
+
+## 6. Authentication notes
+
+- Existing migrated users can sign in after they create an Appwrite Auth account using the same email address, because the PWA maps the authenticated email to the existing Moxie `users.email` row. Their original numeric `userID` is retained.
+- Existing SQLite passwords are not migrated into Appwrite Auth. Users must set a new Appwrite password through the chosen account onboarding process.
+- New registrations create the Appwrite Auth account first, then invoke the bootstrap Function to create the numeric Moxie row and role profile.
+- The current PWA login does not implement the desktop app's email OTP/MFA modal. Configure Appwrite Auth MFA/email verification and add the corresponding UI before production if those are required policies.
+
+## 7. Notifications: in-app vs phone push
+
+The Notifications screen reads rows from Moxie's existing `notifications` table and periodically refreshes while the app is open. The service worker contains a `push` event handler, but this ZIP does not yet subscribe devices to a push provider or provide a sender. To receive lock-screen notifications while the PWA is closed, configure a web-push provider/subscription workflow (or Appwrite Messaging push where supported by the chosen deployment) and a trusted server-side sender. Do not put provider secrets in the PWA.
+
+## 8. Important testing before inviting users
+
+1. Test with a dedicated Appwrite test account, not a real volunteer's account.
+2. Confirm that a volunteer can only see their own profile and notifications.
+3. Confirm that an organization cannot read unrelated volunteers' private profile fields.
+4. Confirm signup/bookmark uniqueness constraints and error handling.
+5. Confirm `users.email` is indexed/unique and the custom `userID` field is populated on all migrated records.
+6. Confirm existing rows have suitable permissions; schema and indexes alone do not grant access.
+7. Test desktop and PWA against the same Appwrite data only after permissions and the function are configured.
+
+This project is a functional PWA foundation, not a claim that every desktop workflow has already been ported. The original PyQt6 project and SQLite database are not modified by this separate folder.

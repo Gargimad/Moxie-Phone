@@ -1,0 +1,58 @@
+{
+  "generatedAt": "2026-12-17T16:50:00-05:00",
+  "generatedOnPlatform": "win32",
+  "projectType": "webapp",
+  "setup": [
+    {
+      "command": "npm",
+      "args": ["ci"],
+      "timeoutSeconds": 600
+    }
+  ],
+  "assertions": [
+    {
+      "name": "tests-pass",
+      "kind": "process",
+      "command": "npm",
+      "args": ["test"],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "production-build",
+      "kind": "process",
+      "command": "npm",
+      "args": ["run", "build"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "bootstrap-function-syntax",
+      "kind": "process",
+      "command": "node",
+      "args": ["--check", "functions/bootstrap-user/src/main.js"],
+      "verificationMethod": "exit-code",
+      "expected": "0"
+    },
+    {
+      "name": "service-worker-syntax",
+      "kind": "process",
+      "command": "node",
+      "args": ["--check", "public/sw.js"],
+      "verificationMethod": "exit-code",
+      "expected": "0"
+    },
+    {
+      "name": "dev-server-serves-home",
+      "kind": "http-probe",
+      "startCommand": "npm",
+      "startArgs": ["run", "dev", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
+      "url": "http://127.0.0.1:5173/",
+      "verificationMethod": "http-status",
+      "expected": "200",
+      "timeoutSeconds": 120
+    }
+  ]
+}

@@ -1,10 +1,23 @@
-const CACHE = 'moxie-pwa-v1';
+const CACHE = 'moxie-pwa-v2';
 const CORE = ['/', '/manifest.webmanifest', '/moxie-logo.png', '/moxie-mark.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))));
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
-  event.respondWith(fetch(event.request).then(response => { const copy=response.clone(); caches.open(CACHE).then(cache=>cache.put(event.request,copy)); return response; }).catch(()=>caches.match(event.request).then(cached=>cached || caches.match('/'))));
+  const isNavigation = event.request.mode === 'navigate';
+  const isStaticAsset = ['script', 'style', 'font', 'image', 'manifest'].includes(event.request.destination);
+  if (!isNavigation && !isStaticAsset) return;
+  event.respondWith(fetch(event.request).then(async response => {
+    if (response.ok && response.type === 'basic') {
+      const cache = await caches.open(CACHE);
+      await cache.put(event.request, response.clone());
+    }
+    return response;
+  }).catch(async () => {
+    const cached = await caches.match(event.request);
+    if (cached) return cached;
+    return isNavigation ? (await caches.match('/')) || Response.error() : Response.error();
+  }));
 });
 // The service worker can display standards-based Web Push payloads once a trusted
 // push sender/VAPID subscription endpoint is configured for this deployment.

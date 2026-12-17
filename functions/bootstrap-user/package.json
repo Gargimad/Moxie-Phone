@@ -3,5 +3,5 @@
   "version": "1.0.0",
   "type": "module",
   "main": "src/main.js",
-  "dependencies": {"node-appwrite": "^17.0.0"}
+  "dependencies": {"node-appwrite": "^19.0.0"}
 }

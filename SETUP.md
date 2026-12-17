@@ -49,6 +49,7 @@ Create an Appwrite Function with:
 - Runtime: Node.js 20 (or a compatible supported Node runtime)
 - Entrypoint: `src/main.js`
 - Install command: `npm install`
+- Use the included `package.json` and `package-lock.json`; `node-appwrite` 19 or newer is required for the `TablesDB` API used by this function.
 - Execute access: authenticated users (Users) so a signed-in user can invoke it
 - Environment variable `MOXIE_DATABASE_ID=moxie`
 - Secret environment variable `MOXIE_SERVER_API_KEY` with a server API key that has only the required TablesDB row read/write permissions for the `users`, `volunteer_profiles`, and `organizations` tables
@@ -94,11 +95,18 @@ npm run preview
 
 Deploy the generated `dist/` folder to an HTTPS static host. The manifest and service worker require HTTPS in production (localhost is allowed for development).
 
+Run the automated checks with `npm test` and `npm run build`.
+
 ## 6. Authentication notes
 
 - Existing migrated users can sign in after they create an Appwrite Auth account using the same email address, because the PWA maps the authenticated email to the existing Moxie `users.email` row. Their original numeric `userID` is retained.
 - Existing SQLite passwords are not migrated into Appwrite Auth. Users must set a new Appwrite password through the chosen account onboarding process.
 - New registrations create the Appwrite Auth account first, then invoke the bootstrap Function to create the numeric Moxie row and role profile.
+- Sign-in uses the role stored on the Moxie account; users only choose a role when registering. The eight-character password minimum applies to new registrations, not sign-in.
+- If an existing session cannot load its Moxie user/profile data, the sign-in screen now shows the Appwrite error instead of silently appearing to reject the credentials.
+- If login says Appwrite denied read access to the `users` table, Auth accepted the credentials but the client cannot read the Moxie user row. In Appwrite Console, check table read permissions, row security, and a read permission for the signed-in user on that user's own row. Apply equivalent owner permissions to the user's volunteer or organization profile row; do not make private tables public.
+- If registration reports an Appwrite bootstrap HTTP error with no response body, use the execution ID shown in the error to open **Appwrite Console → Functions → your bootstrap function → Executions** and inspect that execution's status, Errors, and Logs. An empty body means the function did not return its normal JSON result; check for a failed deployment/runtime or timeout. The Auth account remains created, so after correcting the function, retry Sign Up with the same email and password.
+- If a failed registration left an Appwrite session active, retrying Sign Up with the same email now re-authenticates that account instead of attempting to create a second active session. Sign In also replaces an existing session using the credentials entered.
 - The current PWA login does not implement the desktop app's email OTP/MFA modal. Configure Appwrite Auth MFA/email verification and add the corresponding UI before production if those are required policies.
 
 ## 7. Notifications: in-app vs phone push

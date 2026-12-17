@@ -29,9 +29,24 @@ export type MoxieUser = {
 };
 export type Row = { $id: string; [key: string]: any };
 
+function isPermissionDenied(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error &&
+    [401, 403].includes(Number(error.code));
+}
+
 export async function listRows(tableId: string, queries: string[] = [], limit = 100): Promise<Row[]> {
-  const response = await tables.listRows({ databaseId, tableId, queries: [...queries, Query.limit(limit)] });
-  return (response.rows || []) as Row[];
+  try {
+    const response = await tables.listRows({ databaseId, tableId, queries: [...queries, Query.limit(limit)] });
+    return (response.rows || []) as Row[];
+  } catch (error) {
+    if (isPermissionDenied(error)) {
+      throw new Error(
+        `Appwrite denied read access to the "${tableId}" table. Check its table permissions and row security. ` +
+        `For sign-in, your account must be allowed to read its own row in the "users" table; existing migrated rows may need their own read permission.`
+      );
+    }
+    throw error;
+  }
 }
 export async function findUserByEmail(email: string): Promise<MoxieUser | null> {
   const rows = await listRows(TABLE.users, [Query.equal('email', [email.trim().toLowerCase()])], 2);

@@ -37,7 +37,12 @@ export async function signUp(input: { name: string; email: string; password: str
       throw new Error(execution.responseBody || 'The Moxie account setup function returned an invalid response.');
     }
     if (execution.responseStatusCode >= 400 || executionResult?.ok === false) {
-      throw new Error(executionResult?.message || `Moxie account setup failed (${execution.responseStatusCode}).`);
+      throw new Error(
+        `Bootstrap failed.
+    Status: ${execution.responseStatusCode}
+    Response: ${execution.responseBody || '(empty response)'}
+    Message: ${executionResult?.message || '(no message returned)'}`
+      );
     }
     const user = await findUserByEmail(email);
     if (!user) throw new Error('Your account was created, but Moxie could not find its profile record yet. Please contact the app administrator before trying to register again.');

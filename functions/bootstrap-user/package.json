@@ -3,5 +3,12 @@
   "version": "1.0.0",
   "type": "module",
   "main": "src/main.js",
-  "dependencies": {"node-appwrite": "^19.0.0"}
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {"node-appwrite": "^33.0.0"},
+  "devDependencies": {
+    "vite": "latest",
+    "vitest": "latest"
+  }
 }

@@ -21,6 +21,7 @@ export async function signIn(email: string, password: string): Promise<{ auth: a
     const auth = await account.get();
     const user = await findUserByEmail(auth.email);
     if (!user) throw new Error('No Moxie profile is linked to this account yet. If registration was interrupted, use Sign Up with the same email and password to finish setup.');
+    
     return { auth, user };
   } catch (error) {
     try { await account.deleteSession({ sessionId: 'current' }); } catch { /* ignore cleanup */ }

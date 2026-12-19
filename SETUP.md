@@ -49,7 +49,7 @@ Create an Appwrite Function with:
 - Runtime: Node.js 20 (or a compatible supported Node runtime)
 - Entrypoint: `src/main.js`
 - Install command: `npm install`
-- Use the included `package.json` and `package-lock.json`; `node-appwrite` 19 or newer is required for the `TablesDB` API used by this function.
+- Use the included `package.json` and `package-lock.json`; the function uses `node-appwrite` 33.0.0 for the `TablesDB` API.
 - Execute access: authenticated users (Users) so a signed-in user can invoke it
 - Environment variable `MOXIE_DATABASE_ID=moxie`
 - Secret environment variable `MOXIE_SERVER_API_KEY` with a server API key that has only the required TablesDB row read/write permissions for the `users`, `volunteer_profiles`, and `organizations` tables

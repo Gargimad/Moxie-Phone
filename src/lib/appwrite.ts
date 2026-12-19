@@ -49,7 +49,9 @@ export async function listRows(tableId: string, queries: string[] = [], limit = 
   }
 }
 export async function findUserByEmail(email: string): Promise<MoxieUser | null> {
+  console.log("Email: " + email);
   const rows = await listRows(TABLE.users, [Query.equal('email', [email.trim().toLowerCase()])], 2);
+  console.log("Rows: " + rows);
   return (rows[0] as MoxieUser) || null;
 }
 export async function getProfile(user: MoxieUser): Promise<Row | null> {

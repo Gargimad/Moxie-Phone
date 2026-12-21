@@ -14,7 +14,7 @@ It is a responsive web app that can be installed from a supported mobile browser
 - PWA manifest, service worker, install prompt, and basic static-asset caching.
 - Notification list reads the existing `notifications` table and refreshes while the app is open. The service worker can display a standards-based push payload, but **phone lock-screen push is not fully configured by this ZIP alone**; it requires a trusted push sender/subscription setup. See Notifications below.
 
-Some desktop-only workflows are intentionally not represented as finished: QR check-in, exports, calendar editing, volunteer matching algorithm, full organization reports/volunteer administration, imported-account activation, desktop OTP/MFA, and every one of the original 77 database methods. The PWA has placeholders where those workflows need careful porting.
+Some desktop-only workflows are intentionally not represented as finished: QR check-in, exports, Google Calendar synchronization, volunteer matching algorithm, full organization reports/volunteer administration, imported-account activation, desktop OTP/MFA, and every one of the original 77 database methods. The PWA has placeholders where those workflows need careful porting.
 
 ## 1. Configure the Appwrite web platform
 
@@ -24,6 +24,10 @@ In the Appwrite Console, open your Moxie project:
 2. Add another Web platform for the exact production hostname where you deploy the PWA.
 3. Keep your database ID as `moxie` and use the existing table IDs from the desktop migration.
 4. Confirm the existing `users`, `volunteer_profiles`, `organizations`, `opportunities`, `event_signups`, `notifications`, `bookmarks`, `org_members`, and `announcements` columns match the desktop schema.
+
+Opportunity browsing supports category, date, attendance type, and city/state/location filters. To enable the optional distance filter, add numeric `latitude` and `longitude` attributes to the `opportunities` table and populate both coordinates for listings. Users must grant browser location permission, and the site must be served from HTTPS or localhost.
+
+Calendar event titles and entries in **My Events** open an opportunity details page. It displays the full description and any available event metadata. To show organizer links and contact details, add and populate optional string attributes on `opportunities`, such as `registration_url`, `event_url`, `contact_email`, `address`, `start_time`, and `end_time`. A directions link is generated from the saved location for in-person opportunities.
 
 The browser app uses the Appwrite **client SDK**. Never put an Appwrite server API key in `.env`, React code, or a deployed PWA.
 
@@ -74,6 +78,10 @@ Recommended direction:
 - `notifications`: only the matching user should read/update their own notifications.
 - `bookmarks`, `event_signups`: only the matching user should access their own rows; organization-specific views need explicit permissions.
 - `organizations` and `announcements`: grant public read only if those records are intended to be public; restrict writes to organization owners/admin workflows.
+
+The volunteer Organizations page loads up to 300 readable rows from `organizations` as a public directory. Appwrite row reads can expose every attribute on a row, not just the fields shown in the UI. Do not grant public read to organization rows that contain private data; use rows containing only public information or a separate public directory table.
+
+The directory's Join action creates an `org_members` row with numeric `memberID`, `userID`, and `orgID` attributes and the string `member_role` set to `member`. Allow authenticated volunteers to create rows in `org_members`; created rows receive read/update/delete permissions for that volunteer. Joining is immediate and does not require approval.
 
 The included function gives the new user's own profile row owner read/update permissions and the user's row owner read permission. Existing migrated rows may need row permissions added before the PWA can see them. Table/row permissions must be checked in Appwrite Console before real users test the PWA.
 

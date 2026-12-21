@@ -1,0 +1,74 @@
+.opportunity-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.opportunity-filter {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.opportunity-filter input,
+.opportunity-filter select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.opportunity-filter select:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+.location-filter .outline-btn {
+  justify-content: center;
+  min-height: 38px;
+}
+
+.clear-filters {
+  min-height: 38px;
+  justify-content: center;
+  padding: 0 10px;
+}
+
+.filter-error,
+.filter-help {
+  margin: 8px 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.filter-error {
+  color: #a13e39;
+}
+
+@media(max-width: 500px) {
+  .opportunity-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .opportunity-filter:nth-child(5),
+  .location-filter {
+    grid-column: span 2;
+  }
+}

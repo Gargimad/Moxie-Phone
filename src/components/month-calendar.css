@@ -1,0 +1,694 @@
+.calendar-page-heading,
+.calendar-toolbar,
+.calendar-agenda-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.calendar-page-heading {
+  margin-bottom: 24px;
+}
+
+.calendar-page-heading h1 {
+  margin: 8px 0 7px;
+  color: var(--ink);
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: 38px;
+  font-weight: 400;
+}
+
+.calendar-page-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.calendar-panel,
+.calendar-agenda {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--panel);
+}
+
+.calendar-toolbar {
+  min-height: 70px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.calendar-month-label,
+.calendar-navigation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.calendar-month-label {
+  color: var(--plum);
+}
+
+.calendar-month-label h2,
+.calendar-agenda-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.calendar-navigation {
+  gap: 7px;
+}
+
+.calendar-view-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.calendar-view-switch button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.calendar-view-switch button.active {
+  background: var(--panel);
+  color: var(--plum);
+  box-shadow: 0 1px 4px rgba(45, 26, 62, .12);
+}
+
+.calendar-nav-button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.calendar-nav-button:hover,
+.calendar-day:hover {
+  background: var(--paper);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendar-grid-day {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.calendar-grid-day .calendar-day {
+  min-height: 130px;
+  border-right: 0;
+}
+
+.calendar-weekday {
+  display: grid;
+  min-height: 38px;
+  place-items: center;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.calendar-day {
+  display: flex;
+  min-width: 0;
+  min-height: 105px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 8px;
+  overflow: hidden;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+}
+
+.calendar-day:nth-child(7n) {
+  border-right: 0;
+}
+
+.calendar-day:nth-last-child(-n + 7) {
+  border-bottom: 0;
+}
+
+.calendar-day.outside-month {
+  background: color-mix(in srgb, var(--paper) 60%, var(--panel));
+  color: #a59ba7;
+}
+
+.calendar-day.selected {
+  box-shadow: inset 0 0 0 2px var(--plum2);
+}
+
+.calendar-day-number {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.calendar-day.today .calendar-day-number {
+  background: var(--plum);
+  color: white;
+}
+
+.calendar-day-events {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.calendar-event-chip,
+.calendar-more-events {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--lilac);
+  color: var(--plum);
+  font-size: 9px;
+  font-weight: 650;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-event-chip:hover {
+  filter: brightness(.96);
+}
+
+.calendar-more-events {
+  padding: 2px 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.calendar-agenda {
+  margin-top: 18px;
+  padding: 18px;
+}
+
+.calendar-agenda-heading {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.calendar-agenda-heading .eyebrow {
+  margin-bottom: 5px;
+}
+
+.calendar-agenda-heading h2 {
+  font-size: 21px;
+}
+
+.calendar-event-count {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.calendar-agenda-list {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+}
+
+.calendar-agenda-event {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.calendar-event-marker {
+  width: 4px;
+  flex: 0 0 4px;
+  border-radius: 4px;
+  background: var(--plum2);
+}
+
+.calendar-agenda-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.calendar-agenda-copy h3 {
+  margin: 0;
+  color: var(--ink);
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: 19px;
+  font-weight: 400;
+}
+
+.calendar-event-title {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.calendar-event-title:hover {
+  color: var(--plum);
+  text-decoration: underline;
+}
+
+.calendar-agenda-copy > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.calendar-agenda-copy .status-pill {
+  margin-top: 2px;
+}
+
+.calendar-color-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.calendar-color-control input {
+  width: 34px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.calendar-color-control .text-btn {
+  padding: 3px;
+  font-size: 10px;
+}
+
+.calendar-storage-error {
+  color: #a13e39;
+  font-size: 11px;
+}
+
+.calendar-no-events {
+  padding: 14px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.calendar-no-events p {
+  margin: 0 0 8px;
+}
+
+.calendar-no-events .text-btn {
+  margin-top: 4px;
+  padding: 0;
+}
+
+@media(max-width: 600px) {
+  .calendar-page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .calendar-page-heading h1 {
+    font-size: 32px;
+  }
+
+  .calendar-toolbar {
+    padding: 12px 9px;
+  }
+
+  .calendar-month-label {
+    gap: 6px;
+  }
+
+  .calendar-month-label h2 {
+    font-size: 18px;
+  }
+
+  .calendar-day {
+    min-height: 76px;
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .calendar-day-number {
+    width: 23px;
+    height: 23px;
+    flex-basis: 23px;
+    font-size: 10px;
+  }
+
+  .calendar-event-chip,
+  .calendar-more-events {
+    padding: 3px;
+    font-size: 8px;
+  }
+}
+
+.event-detail-link {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.event-detail-link:hover {
+  color: var(--plum);
+  text-decoration: underline;
+}
+
+.opportunity-detail-page {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+}
+
+.opportunity-detail {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.opportunity-detail-image {
+  height: clamp(180px, 30vw, 320px);
+  overflow: hidden;
+  background: var(--lilac);
+}
+
+.opportunity-detail-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.opportunity-detail-content {
+  padding: clamp(18px, 4vw, 34px);
+}
+
+.opportunity-detail-content > .eyebrow {
+  color: var(--plum);
+}
+
+.opportunity-detail-content > h1 {
+  margin: 8px 0 16px;
+  color: var(--ink);
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 400;
+}
+
+.opportunity-detail-actions,
+.opportunity-detail-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.detail-signup {
+  background: var(--plum);
+  color: white;
+}
+
+.opportunity-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 22px 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.opportunity-detail-facts > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.opportunity-detail-facts svg {
+  flex: 0 0 auto;
+  color: var(--plum);
+}
+
+.opportunity-detail-section {
+  margin-top: 22px;
+}
+
+.opportunity-detail-section h2 {
+  margin: 0 0 9px;
+  color: var(--ink);
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.opportunity-detail-section p,
+.opportunity-detail-section dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+  white-space: pre-line;
+}
+
+.opportunity-detail-section dl {
+  display: grid;
+  gap: 13px;
+  margin: 0;
+}
+
+.opportunity-detail-section dt {
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.opportunity-detail-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 12px;
+  color: var(--plum);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.opportunity-detail-links a:hover {
+  background: var(--paper);
+}
+
+.op-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-details-button,
+.card-signup-button {
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid var(--plum2);
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.card-details-button {
+  background: var(--panel);
+  color: var(--plum);
+}
+
+.card-details-button:hover {
+  background: var(--lilac);
+}
+
+.card-signup-button {
+  background: var(--plum);
+  color: white;
+}
+
+.card-signup-button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.card-signup-button:disabled {
+  border-color: var(--line);
+  background: var(--lilac);
+  color: var(--muted);
+  cursor: default;
+}
+
+.card-details-button:focus-visible,
+.card-signup-button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--plum2) 35%, transparent);
+  outline-offset: 2px;
+}
+
+.org-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 16px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.org-card-actions .outline-btn,
+.org-join-button {
+  justify-content: center;
+  min-width: 90px;
+}
+
+.organization-detail {
+  width: 100%;
+  padding: clamp(22px, 5vw, 42px);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.organization-detail-mark {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  margin-bottom: 20px;
+  border-radius: 16px;
+  background: var(--lilac);
+  color: var(--plum);
+}
+
+.organization-detail > .eyebrow {
+  color: var(--plum);
+}
+
+.organization-detail h1 {
+  margin: 8px 0 12px;
+  color: var(--ink);
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 400;
+}
+
+.organization-detail-description {
+  max-width: 760px;
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre-line;
+}
+
+.organization-detail .org-join-button {
+  background: var(--plum);
+  color: white;
+}
+
+.organization-detail .org-join-button:disabled {
+  background: var(--lilac);
+  color: var(--muted);
+}
+
+.organization-membership-note {
+  margin: 10px 0 0;
+  color: #8e3734;
+  font-size: 11px;
+}
+
+.organization-detail-information {
+  display: grid;
+  gap: 13px;
+  margin-top: 25px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.organization-detail-information > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.organization-detail-information svg {
+  flex: 0 0 auto;
+  color: var(--plum);
+}
+
+.organization-detail-information a {
+  color: var(--plum);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.organization-detail-information a:hover {
+  text-decoration: underline;
+}
+
+.organization-phone-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 750;
+  text-transform: uppercase;
+}

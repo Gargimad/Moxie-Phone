@@ -20,7 +20,8 @@ export const TABLE = {
   careerClusters: 'career_clusters', opportunityClusters: 'opportunity_clusters',
   organizationClusters: 'organization_clusters', volunteerMatch: 'volunteer_match',
   orgNotes: 'org_volunteer_notes', orgFlags: 'org_volunteer_flags', announcements: 'announcements',
-  userOrgColors: 'user_org_colors', activationCodes: 'volunteer_activation_codes'
+  userOrgColors: 'user_org_colors', activationCodes: 'volunteer_activation_codes',
+  communityQuestions: 'community_questions', communityAnswers: 'community_answers'
 } as const;
 
 export type MoxieUser = {

@@ -10,6 +10,7 @@ It is a responsive web app that can be installed from a supported mobile browser
 - Volunteer and organization account creation through an Appwrite Function.
 - Lookup of migrated Moxie user records by email, preserving existing numeric `userID` values.
 - Volunteer profile read/update, opportunity browsing, signup rows, bookmarks, notifications, announcements, and organization membership display.
+- Community Help with curated guides and authenticated-member questions and replies.
 - Responsive navigation based on the existing PyQt6 volunteer and organization navigation groups.
 - PWA manifest, service worker, install prompt, and basic static-asset caching.
 - Notification list reads the existing `notifications` table and refreshes while the app is open. The service worker can display a standards-based push payload, but **phone lock-screen push is not fully configured by this ZIP alone**; it requires a trusted push sender/subscription setup. See Notifications below.
@@ -82,6 +83,17 @@ Recommended direction:
 The volunteer Organizations page loads up to 300 readable rows from `organizations` as a public directory. Appwrite row reads can expose every attribute on a row, not just the fields shown in the UI. Do not grant public read to organization rows that contain private data; use rows containing only public information or a separate public directory table.
 
 The directory's Join action creates an `org_members` row with numeric `memberID`, `userID`, and `orgID` attributes and the string `member_role` set to `member`. Allow authenticated volunteers to create rows in `org_members`; created rows receive read/update/delete permissions for that volunteer. Joining is immediate and does not require approval.
+
+### Community Help tables
+
+The Community Help page needs two additional tables in the `moxie` database. Create these in Appwrite before enabling questions and replies:
+
+- `community_questions`: required attributes `title` (string, 120 characters), `body` (string, 2,000 characters), `userID` (integer), and `role` (string, 20 characters).
+- `community_answers`: required attributes `questionID` (string, 36 characters; stores the question row ID), `body` (string, 1,500 characters), `userID` (integer), and `role` (string, 20 characters).
+
+Enable row security on both tables. Allow authenticated users (`Users`) to create rows, but do not grant broad table-level read, update, or delete access. Each row is created with read permission for authenticated users and update/delete permissions for its author. Appwrite's `$createdAt` system attribute is used for display and does not need to be added manually.
+
+Community posts are visible to all authenticated members. The page warns users not to share sensitive information, but a reporting and moderator workflow is not included yet. Keep the feature limited to a trusted user group until community moderation is in place.
 
 The included function gives the new user's own profile row owner read/update permissions and the user's row owner read permission. Existing migrated rows may need row permissions added before the PWA can see them. Table/row permissions must be checked in Appwrite Console before real users test the PWA.
 

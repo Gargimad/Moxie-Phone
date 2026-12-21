@@ -26,6 +26,11 @@ function dateKey(value: unknown) {
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
 }
 
+function localDateKey(date: Date) {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function remoteValue(value: unknown): boolean | null {
   if (value === true || value === 1) return true;
   if (value === false || value === 0) return false;
@@ -64,6 +69,7 @@ export function filterOpportunities<T extends Opportunity>(items: T[], filters: 
   const location = filters.location.trim().toLowerCase();
   const startDate = filters.startDate;
   const endDate = filters.endDate;
+  const today = localDateKey(new Date());
 
   return items.filter(item => {
     const categoryValue = text(item.category).trim().toLowerCase();
@@ -74,6 +80,7 @@ export function filterOpportunities<T extends Opportunity>(items: T[], filters: 
     if (category && categoryValue !== category) return false;
 
     const eventDate = dateKey(item.event_date);
+    if (eventDate && eventDate < today) return false;
     if ((startDate || endDate) && !eventDate) return false;
     if (startDate && eventDate < startDate) return false;
     if (endDate && eventDate > endDate) return false;

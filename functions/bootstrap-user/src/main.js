@@ -70,7 +70,7 @@ export default async ({ req, res, log, error }) => {
         data: {
           userID,
           email: normalizedEmail,
-          password: 'APPWRITE_AUTH_MANAGED',
+          //password: 'APPWRITE_AUTH_MANAGED',
           role,
           email_verified: 0,
           mfa_enabled: 0

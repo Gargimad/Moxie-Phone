@@ -10,6 +10,7 @@ It is a responsive web app that can be installed from a supported mobile browser
 - Volunteer and organization account creation through an Appwrite Function.
 - Lookup of migrated Moxie user records by email, preserving existing numeric `userID` values.
 - Volunteer profile read/update, opportunity browsing, signup rows, bookmarks, notifications, announcements, and organization membership display.
+- TF-IDF opportunity recommendations personalized from profile skills/interests and recent opportunity activity.
 - Community Help with curated guides and authenticated-member questions and replies.
 - Responsive navigation based on the existing PyQt6 volunteer and organization navigation groups.
 - PWA manifest, service worker, install prompt, and basic static-asset caching.
@@ -94,6 +95,10 @@ The Community Help page needs two additional tables in the `moxie` database. Cre
 Enable row security on both tables. Allow authenticated users (`Users`) to create rows, but do not grant broad table-level read, update, or delete access. Each row is created with read permission for authenticated users and update/delete permissions for its author. Appwrite's `$createdAt` system attribute is used for display and does not need to be added manually.
 
 Community posts are visible to all authenticated members. The page warns users not to share sensitive information, but a reporting and moderator workflow is not included yet. Keep the feature limited to a trusted user group until community moderation is in place.
+
+### Recommendations
+
+The Volunteer Match / Recommendations page ranks upcoming opportunities with in-browser TF-IDF text similarity using profile fields such as `skills`, `bio`, and optional interest/career-cluster fields, compared with opportunity titles, descriptions, categories, and locations. Existing bookmarks and signups are used as stronger interest signals than detail views. New detail views are kept in browser local storage, scoped to the signed-in Moxie `userID`; the list is capped at 200 events and recommendations ignore activity older than 90 days. This activity is not sent to an AI service or synchronized between devices. Users can clear locally stored view history from the recommendations page; existing bookmarks and signups remain in the Moxie account.
 
 The included function gives the new user's own profile row owner read/update permissions and the user's row owner read permission. Existing migrated rows may need row permissions added before the PWA can see them. Table/row permissions must be checked in Appwrite Console before real users test the PWA.
 

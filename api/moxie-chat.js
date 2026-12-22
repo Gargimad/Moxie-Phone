@@ -83,14 +83,17 @@ export default async function handler(req, res) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-20b',
         messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
         temperature: 0.4,
-        max_tokens: 700
+        max_completion_tokens: 700
       })
     });
     if (!groqResponse.ok) {
       console.error(`Groq chat request failed with status ${groqResponse.status}.`);
+      if (groqResponse.status === 404) {
+        return sendJson(res, 502, { error: 'Groq could not find the configured model. Confirm the updated Vercel function is deployed and that openai/gpt-oss-20b is available to your Groq account.' });
+      }
       return sendJson(res, 502, { error: 'Moxie could not get an answer right now. Please try again shortly.' });
     }
     const result = await groqResponse.json();

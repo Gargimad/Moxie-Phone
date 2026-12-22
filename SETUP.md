@@ -52,7 +52,7 @@ Chat uses the Vercel serverless endpoint at `api/moxie-chat.js`. Deploy the app 
 
 - `GROQ_API_KEY`: a Groq API key, marked secret. This must only exist in the server environment and must never use a `VITE_` prefix.
 - `APPWRITE_ENDPOINT` and `APPWRITE_PROJECT_ID`: server-side values used to verify the signed-in user's Appwrite JWT. If these are not set, the endpoint can use the corresponding `VITE_APPWRITE_ENDPOINT` and `VITE_APPWRITE_PROJECT_ID` values.
-- `GROQ_MODEL` (optional): model ID to use. The default is `llama-3.3-70b-versatile`.
+- The function uses Groq's `openai/gpt-oss-20b` production model. If Groq returns a model-not-found response, confirm the model is available to your Groq account and that Vercel deployed the latest function.
 
 The chat sends the current conversation to Groq to generate replies. It is not persisted in Moxie. The endpoint requires an authenticated Appwrite user, limits message sizes and request frequency, and does not return the Groq API key to the browser. For local testing with the Vercel function, use the Vercel CLI (`vercel dev`) and set the variables in your local Vercel environment; do not commit local secret files.
 

@@ -56,6 +56,7 @@ describe('Moxie chat API', () => {
     expect(fetchMock.mock.calls[0][1].headers['X-Appwrite-JWT']).toBe('appwrite-user-jwt');
     const groqRequest = JSON.parse(fetchMock.mock.calls[1][1].body);
     expect(groqRequest.messages[0].role).toBe('system');
+    expect(groqRequest.model).toBe('openai/gpt-oss-20b');
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer test-groq-key');
   });
 
@@ -76,5 +77,23 @@ describe('Moxie chat API', () => {
 
     expect(response.statusCode).toBe(400);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains when Groq cannot find its configured model', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'missing-model-user' }) })
+      .mockResolvedValueOnce({ ok: false, status: 404 });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer appwrite-user-jwt' },
+      body: { messages: [{ role: 'user', content: 'How do I sign up?' }] }
+    }, response);
+
+    expect(response.statusCode).toBe(502);
+    expect(response.body.error).toContain('openai/gpt-oss-20b');
   });
 });

@@ -130,7 +130,7 @@ export default function MonthCalendar({ signups, userId, onBrowse, onOpenOpportu
           <p>Your signed-up opportunities, arranged by date.</p>
         </div>
         <button className="outline-btn" type="button" onClick={onBrowse}>
-          Find opportunities <ArrowRight size={15}/>
+          Find opportunities
         </button>
       </header>
 
@@ -220,7 +220,7 @@ export default function MonthCalendar({ signups, userId, onBrowse, onOpenOpportu
           <div className="calendar-no-events">
             <p>No events on this day.</p>
             {undatedCount > 0 && <p>{undatedCount} of your signups {undatedCount === 1 ? 'has' : 'have'} no event date yet and won’t appear on the calendar.</p>}
-            <button className="text-btn" type="button" onClick={onBrowse}>Browse opportunities <ArrowRight size={15}/></button>
+            <button className="text-btn" type="button" onClick={onBrowse}>Browse opportunities</button>
           </div>
         )}
       </section>

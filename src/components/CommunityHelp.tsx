@@ -124,12 +124,11 @@ export default function CommunityHelp({ user }: { user: MoxieUser }) {
       <a className="community-help-resource" href="#community-guides">
         <span className="notification-icon"><BookOpen size={18}/></span>
         <span><b>Quick guides</b><small>Answers to common Moxie questions</small></span>
-        <ArrowRight size={16}/>
+        
       </a>
       <a className="community-help-resource" href="#community-questions">
         <span className="notification-icon"><MessageCircle size={18}/></span>
         <span><b>Ask the community</b><small>Get tips from other members</small></span>
-        <ArrowRight size={16}/>
       </a>
     </div>
 

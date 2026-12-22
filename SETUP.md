@@ -46,6 +46,16 @@ VITE_APPWRITE_BOOTSTRAP_FUNCTION_ID=YOUR_FUNCTION_ID
 
 The endpoint and project ID are public project configuration, not secrets. Do not add `APPWRITE_API_KEY` or `MOXIE_SERVER_API_KEY` to this file.
 
+### Chat with Moxie (Groq)
+
+Chat uses the Vercel serverless endpoint at `api/moxie-chat.js`. Deploy the app to Vercel for this endpoint to be available; a static-only deployment does not provide the server-side API route. In the Vercel project settings, add:
+
+- `GROQ_API_KEY`: a Groq API key, marked secret. This must only exist in the server environment and must never use a `VITE_` prefix.
+- `APPWRITE_ENDPOINT` and `APPWRITE_PROJECT_ID`: server-side values used to verify the signed-in user's Appwrite JWT. If these are not set, the endpoint can use the corresponding `VITE_APPWRITE_ENDPOINT` and `VITE_APPWRITE_PROJECT_ID` values.
+- `GROQ_MODEL` (optional): model ID to use. The default is `llama-3.3-70b-versatile`.
+
+The chat sends the current conversation to Groq to generate replies. It is not persisted in Moxie. The endpoint requires an authenticated Appwrite user, limits message sizes and request frequency, and does not return the Groq API key to the browser. For local testing with the Vercel function, use the Vercel CLI (`vercel dev`) and set the variables in your local Vercel environment; do not commit local secret files.
+
 ## 3. Deploy the included bootstrap-user Appwrite Function
 
 The old Moxie tables use integer `userID` values as foreign keys. Appwrite Auth has its own string user ID. The included function creates the corresponding Moxie `users` row and role profile after Appwrite Auth creates a new account.

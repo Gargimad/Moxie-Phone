@@ -1,0 +1,203 @@
+.moxie-chat-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: min(68vh, 720px);
+  max-height: 760px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.moxie-chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px;
+}
+
+.moxie-chat-welcome {
+  max-width: 560px;
+  margin: 5vh auto;
+  text-align: center;
+}
+
+.moxie-chat-avatar {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 14px;
+  border-radius: 16px;
+  color: var(--plum);
+  background: var(--lilac);
+}
+
+.moxie-chat-welcome h2 {
+  margin: 0 0 7px;
+  color: var(--ink);
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: 27px;
+  font-weight: 400;
+}
+
+.moxie-chat-welcome > p {
+  margin: 0 auto 20px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.moxie-chat-suggestions {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+
+.moxie-chat-suggestions button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+  text-align: left;
+}
+
+.moxie-chat-suggestions button:hover {
+  border-color: var(--plum2);
+}
+
+.moxie-chat-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: min(82%, 720px);
+  margin: 0 0 15px;
+}
+
+.moxie-chat-message.user {
+  margin-left: auto;
+  flex-direction: row-reverse;
+}
+
+.moxie-chat-message-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  flex: 0 0 30px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--lilac);
+  color: var(--plum);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.moxie-chat-message.user .moxie-chat-message-icon {
+  background: var(--plum);
+  color: white;
+}
+
+.moxie-chat-message p {
+  margin: 0;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 4px 13px 13px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.moxie-chat-message.user p {
+  border: 0;
+  border-radius: 13px 4px 13px 13px;
+  background: var(--plum);
+  color: white;
+}
+
+.moxie-chat-message .moxie-chat-typing {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.moxie-chat-compose-wrap {
+  padding: 14px 18px 11px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.moxie-chat-compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.moxie-chat-compose textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.moxie-chat-compose textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--plum2) 45%, transparent);
+  border-color: var(--plum2);
+}
+
+.moxie-chat-compose .primary-btn {
+  min-height: 42px;
+  background: var(--plum);
+  color: white;
+}
+
+.moxie-chat-privacy {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.moxie-chat-error {
+  margin-bottom: 10px;
+}
+
+@media (max-width: 600px) {
+  .moxie-chat-panel {
+    min-height: 68vh;
+    max-height: 75vh;
+  }
+
+  .moxie-chat-messages {
+    padding: 15px 11px;
+  }
+
+  .moxie-chat-message {
+    max-width: 94%;
+  }
+
+  .moxie-chat-compose-wrap {
+    padding: 11px;
+  }
+
+  .moxie-chat-compose {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .moxie-chat-compose .primary-btn {
+    justify-content: center;
+  }
+}

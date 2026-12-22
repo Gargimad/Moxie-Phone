@@ -15,6 +15,14 @@ async function findOne(db, tableId, field, value) {
   return result.rows?.[0] || null;
 }
 
+export async function allocateOrgID(db, nextCandidate = () => randomInt(100000000, 999999999)) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const candidate = nextCandidate();
+    if (!await findOne(db, ORGS, 'orgID', candidate)) return candidate;
+  }
+  throw new Error('Could not allocate a unique organization ID after 20 attempts.');
+}
+
 export default async ({ req, res, log, error }) => {
   try {
     const body = req.bodyJson || JSON.parse(req.body || '{}');
@@ -104,9 +112,10 @@ export default async ({ req, res, log, error }) => {
           permissions: [Permission.read(Role.user(callerId)), Permission.update(Role.user(callerId))]
         });
       } else {
+        const orgID = await allocateOrgID(db);
         await db.createRow({
           databaseId: DATABASE_ID, tableId: ORGS, rowId: ID.unique(),
-          data: { userID, org_name: String(name).trim(), description: '', accepting_volunteers: 1, remote_friendly: 0 },
+          data: { orgID, userID, org_name: String(name).trim(), description: '', accepting_volunteers: 1, remote_friendly: 0 },
           permissions: [Permission.read(Role.user(callerId)), Permission.update(Role.user(callerId))]
         });
       }

@@ -6,6 +6,19 @@ function rowUrl(endpoint, databaseId, tableId) {
   return `${endpoint}/tablesdb/${encodeURIComponent(databaseId)}/tables/${encodeURIComponent(tableId)}/rows`;
 }
 
+async function appwriteFailure(response) {
+  let message = '';
+  try {
+    const body = await response.json();
+    if (typeof body?.message === 'string') message = body.message.trim().slice(0, 240);
+  } catch {
+    // Appwrite may return a non-JSON error body; the HTTP status is still useful.
+  }
+  return message
+    ? `Appwrite returned HTTP ${response.status}: ${message}`
+    : `Appwrite returned HTTP ${response.status}.`;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -47,13 +60,18 @@ export default async function handler(req, res) {
   let moxieUser;
   try {
     const response = await fetch(usersUrl, { headers });
-    if (!response.ok) return sendJson(res, 503, { error: 'Could not verify the Moxie organization profile.' });
+    if (!response.ok) {
+      return sendJson(res, 503, { error: `Could not verify the Moxie organization profile. ${await appwriteFailure(response)}` });
+    }
     moxieUser = (await response.json()).rows?.[0];
   } catch {
     return sendJson(res, 503, { error: 'Could not verify the Moxie organization profile.' });
   }
   if (!moxieUser || moxieUser.role !== 'org') {
     return sendJson(res, 403, { error: 'Only organization accounts can create volunteer events.' });
+  }
+  if (!Number.isSafeInteger(moxieUser.userID)) {
+    return sendJson(res, 403, { error: 'Your Moxie organization record has no valid numeric userID. Contact support to repair it.' });
   }
 
   const body = typeof req.body === 'string' ? (() => {
@@ -83,14 +101,13 @@ export default async function handler(req, res) {
     orgUrl.searchParams.append('queries[]', `equal("userID", [${JSON.stringify(moxieUser.userID)}])`);
     orgUrl.searchParams.append('limit', '1');
     const response = await fetch(orgUrl, { headers });
-    if (response.ok) {
-      const organization = (await response.json()).rows?.[0];
-      if (organization?.orgID != null) organizationId = organization.orgID;
-    } else {
-      console.error(`Organization lookup for event owner failed with status ${response.status}.`);
+    if (!response.ok) {
+      return sendJson(res, 503, { error: `Could not read the organization profile. ${await appwriteFailure(response)}` });
     }
+    const organization = (await response.json()).rows?.[0];
+    if (organization?.orgID != null) organizationId = organization.orgID;
   } catch {
-    console.error('Organization lookup for event owner could not be completed.');
+    return sendJson(res, 503, { error: 'Could not read the organization profile. Check the server Appwrite connection and API-key permissions.' });
   }
 
   try {
@@ -119,11 +136,10 @@ export default async function handler(req, res) {
       })
     });
     if (!response.ok) {
-      console.error(`Opportunity create failed with status ${response.status}.`);
-      return sendJson(res, 503, { error: 'Could not publish the event. Check the opportunities table fields, row security, and API-key permissions.' });
+      return sendJson(res, 503, { error: `Could not publish the event. ${await appwriteFailure(response)}` });
     }
     return sendJson(res, 201, { opportunity: await response.json() });
   } catch {
-    return sendJson(res, 503, { error: 'Could not publish the event. Please try again.' });
+    return sendJson(res, 503, { error: 'Could not publish the event because the Appwrite server connection failed. Check the server endpoint and try again.' });
   }
 }

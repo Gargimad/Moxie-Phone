@@ -111,4 +111,24 @@ describe('organization opportunity API', () => {
     expect(response.statusCode).toBe(400);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('returns Appwrite schema errors when an event cannot be created', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 45, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 91 }] }) })
+      .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ message: 'Unknown attribute: event_date' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer jwt' },
+      body: { title: 'Garden', description: 'Planting day', category: 'Environment' }
+    }, response);
+
+    expect(response.statusCode).toBe(503);
+    expect(response.body.error).toContain('Unknown attribute: event_date');
+  });
 });

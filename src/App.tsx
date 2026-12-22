@@ -6,7 +6,7 @@ import {
   ExternalLink, RefreshCw, Mail, UserRound, BriefcaseBusiness, CheckCircle2, MessageCircle
 } from 'lucide-react';
 import { account, configReady, currentUserPermissions, databaseId, findUserByEmail, ID, getMyBookmarks, getMyNotifications, getMySignups, getOpportunities, getProfile, listRows, Query, TABLE, tables, type MoxieUser, type Row } from './lib/appwrite';
-import { signIn, signOut, signUp } from './lib/auth';
+import { ensureOrganizationProfile, signIn, signOut, signUp } from './lib/auth';
 import { filterOpportunities, type OpportunityAttendanceFilter, type OpportunityGeoPoint } from './lib/opportunity-filters';
 import {
   appendRecommendationSignal, clearRecommendationHistory, clearVolunteerQuiz, loadRecommendationHistory,
@@ -249,7 +249,26 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
    notify(`Could not join organization: ${message}`);
   }finally{setJoiningOrganization(false)}
  };
- const updateProfile=async(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();const form=new FormData(e.currentTarget);const fields=Object.fromEntries(form.entries());try{if(profile){const data=user.role==='volunteer'?{first_name:fields.first_name,last_name:fields.last_name,city:fields.city,state:fields.state,bio:fields.bio,phone:fields.phone,high_school:fields.high_school,skills:fields.skills}:{org_name:fields.org_name,description:fields.description,mission:fields.mission,city:fields.city,state:fields.state,phone:fields.phone,website:fields.website};const tableId=user.role==='volunteer'?TABLE.volunteerProfiles:TABLE.organizations;await tables.updateRow({databaseId,tableId,rowId:profile.$id,data});setProfile({...profile,...fields});notify('Profile updated.')}else notify('No profile record is available to update.')}catch(e:any){notify(`Profile save failed: ${e.message}`)}};
+ const updateProfile=async(e:React.FormEvent<HTMLFormElement>)=>{
+  e.preventDefault();
+  const fields=Object.fromEntries(new FormData(e.currentTarget).entries());
+  try{
+   const targetProfile=profile??(user.role==='org'?await ensureOrganizationProfile(String(fields.org_name??'')):null);
+   if(!targetProfile){
+    notify('No volunteer profile record is available to update. Contact support to restore your profile.');
+    return;
+   }
+   const data=user.role==='volunteer'
+    ?{first_name:fields.first_name,last_name:fields.last_name,city:fields.city,state:fields.state,bio:fields.bio,phone:fields.phone,high_school:fields.high_school,skills:fields.skills}
+    :{org_name:fields.org_name,description:fields.description,mission:fields.mission,city:fields.city,state:fields.state,phone:fields.phone,website:fields.website};
+   const tableId=user.role==='volunteer'?TABLE.volunteerProfiles:TABLE.organizations;
+   await tables.updateRow({databaseId,tableId,rowId:targetProfile.$id,data});
+   setProfile({...targetProfile,...fields});
+   notify('Profile updated.');
+  }catch(error){
+   notify(`Profile save failed: ${error instanceof Error?error.message:'Unknown error.'}`);
+  }
+ };
  const signupRows: Array<Row & {opportunity: Row|null}>=signups.map(s=>({...s,opportunity:oppById.get(String(s.opportunityID)) ?? null}));
  const dashboardRecommendations=user.role==='volunteer'?recommendations.slice(0,3):[];
  const dashboardReasonLabel={profile:'Matches your profile',activity:'Based on your activity','profile-activity':'Profile + activity match',upcoming:'Recommended for you'};
@@ -334,6 +353,7 @@ function OrganizationEvents({user,organization,opportunities,signups,onCreated}:
    const text=await response.text();
    let result:{opportunity?:Row;error?:string}|null=null;
    try{result=text?JSON.parse(text) as {opportunity?:Row;error?:string}:null}catch{result=null}
+   if(!result&&response.status===404)throw new Error('The /api/opportunities endpoint is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
    if(!result)throw new Error(`Event service returned an invalid response (HTTP ${response.status}). Check the deployed Vercel API route.`);
    if(!response.ok)throw new Error(result.error||'Could not publish the event.');
    if(!result.opportunity)throw new Error('The event service returned no opportunity record.');

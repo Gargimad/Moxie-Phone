@@ -144,6 +144,48 @@
   resize: vertical;
 }
 
+.org-members-panel {
+  margin-bottom: 24px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+
+.org-members-panel .section-heading {
+  margin-bottom: 12px;
+}
+
+.org-members-panel .section-heading h2 {
+  margin-top: 6px;
+}
+
+.org-members-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.org-member-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px 8px 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 30px;
+}
+
+.org-member-chip strong {
+  font-size: 12px;
+}
+
+.org-member-chip .org-volunteer-avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+}
+
 .org-event-form input:focus,
 .org-event-form textarea:focus {
   outline: 2px solid color-mix(in srgb, var(--plum2) 45%, transparent);

@@ -1,0 +1,58 @@
+.announcement-form {
+  display: grid;
+  gap: 13px;
+  max-width: 760px;
+  margin-bottom: 30px;
+}
+
+.announcement-form h2,
+.announcement-list-heading h2 {
+  margin: 0;
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.announcement-form label {
+  display: grid;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.announcement-form input,
+.announcement-form textarea {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.announcement-form textarea {
+  resize: vertical;
+}
+
+.announcement-form input:focus,
+.announcement-form textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--plum2) 45%, transparent);
+  border-color: var(--plum2);
+}
+
+.announcement-form .primary-btn {
+  justify-self: start;
+  background: var(--plum);
+  color: white;
+}
+
+.announcement-list-heading {
+  margin-top: 20px;
+}
+
+.announcement-row p {
+  white-space: pre-wrap;
+}

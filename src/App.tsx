@@ -14,6 +14,7 @@ import {
   saveVolunteerQuiz, volunteerQuizProfile, type RecommendationSignal, type VolunteerQuizAnswers
 } from './lib/recommendations';
 import './opportunity-filters.css';
+import './announcements.css';
 import MonthCalendar from './components/MonthCalendar';
 import CommunityHelp from './components/CommunityHelp';
 import MoxieChat from './components/MoxieChat';
@@ -230,7 +231,7 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
   ?<VolunteerMatchQuiz answers={volunteerQuiz} recommendations={recommendations} bookmarks={bookmarks} signups={signups} onComplete={completeVolunteerQuiz} onSave={toggleBookmark} onSignup={signup} onDetails={opportunity=>openOpportunity(opportunity,'match')}/>
   :<RecommendationPanel user={user} recommendations={recommendations} bookmarks={bookmarks} signups={signups} onSave={toggleBookmark} onSignup={signup} onDetails={opportunity=>openOpportunity(opportunity,'match')} onClearHistory={resetRecommendationHistory} onBrowse={()=>setPage('browse')}/>;
  if(page==='community-help')return <CommunityHelp user={user}/>;
- if(page==='announcements')return <Announcements notify={notify}/>;
+ if(page==='announcements')return <Announcements user={user} notify={notify}/>;
  if(page==='volunteers'||page==='reports')return <><PageHeading eyebrow="ORGANIZATION TOOLS" title={page==='volunteers'?'Volunteers':'Reports'} subtitle="Organization management tools for your Moxie workspace."/><Empty icon={page==='volunteers'?Users:Activity} title="This workspace is being connected" text="The desktop app has more detailed volunteer-management and reporting workflows. These are being ported to the PWA after the core data and permissions are verified."/></>;
  if(page==='help')return <MoxieChat user={user}/>;
  if(page==='faq')return <><PageHeading eyebrow="HERE TO HELP" title="Frequently Asked Questions" subtitle="A few quick answers to help you get moving."/><div className="faq-list"><details open><summary>How do I find volunteer opportunities?</summary><p>Open Browse Events to search the opportunities currently listed in Moxie. You can save an opportunity or sign up from its card.</p></details><details><summary>How do notifications work?</summary><p>Moxie notifications are stored in your account and appear in the Notifications page. This PWA refreshes them while the app is open. Background phone push requires the separate push-delivery setup described in SETUP.md.</p></details><details><summary>Can I use the same account on desktop and phone?</summary><p>Yes. The desktop and PWA versions are designed to use the same Appwrite Auth account and Moxie database.</p></details><details><summary>How do I install Moxie?</summary><p>Open the deployed HTTPS site in your phone browser and choose Add to Home Screen or Install.</p></details></div></>;
@@ -390,4 +391,59 @@ function OpportunityCard({item,saved,signedUp,onSave,onSignup,onDetails}:{item:R
  return <article className="op-card"><div className="op-card-image"><img src={imageUrl} alt="" style={{width:'100%',height:'100%',objectFit:'cover',display:'block'}} onError={event=>{if(!event.currentTarget.src.endsWith('/discover.jpg'))event.currentTarget.src='/discover.jpg'}}/><div aria-hidden="true" style={{position:'absolute',inset:0,background:'linear-gradient(0deg,rgba(45,26,62,.42),transparent)',pointerEvents:'none'}}/><span className="category-pill">{field(item,'category','Community')}</span><button className={`save-btn ${saved?'saved':''}`} onClick={onSave} aria-label={saved?'Remove bookmark':'Bookmark'}><Bookmark size={17} fill={saved?'currentColor':'none'}/></button></div><div className="op-card-body"><h3>{field(item,'title','Volunteer opportunity')}</h3><p>{field(item,'description','Make a difference in your community.').slice(0,112)}{field(item,'description').length>112?'…':''}</p><div className="op-meta"><span><CalendarDays size={14}/>{fmtDate(item.event_date)}</span><span><MapPin size={14}/>{field(item,'city',item.is_remote?'Remote':'Location TBD')}</span></div><div className="op-card-footer"><span className="remote-tag">{item.is_remote?'Remote-friendly':'In person'}</span><div className="op-card-actions"><button type="button" className="card-details-button" onClick={onDetails}>Details</button><button type="button" className="card-signup-button" onClick={onSignup} disabled={signedUp}>{signedUp?'Signed up':'Sign up'}</button></div></div></div></article>
 }
 function Empty({icon:Icon,title,text,action,actionLabel}:{icon:any;title:string;text:string;action?:()=>void;actionLabel?:string}){return <div className="empty-state"><div className="empty-icon"><Icon size={25}/></div><h3>{title}</h3><p>{text}</p>{action&&<button className="outline-btn" onClick={action}>{actionLabel||'Continue'}</button>}</div>}
-function Announcements({notify}:{notify:(message:string)=>void}){const [items,setItems]=useState<Row[]>([]);const [busy,setBusy]=useState(true);const [error,setError]=useState('');useEffect(()=>{let active=true;listRows(TABLE.announcements,[Query.orderDesc('created_at')],80).then(rows=>{if(active)setItems(rows)}).catch(e=>{if(active){const message=e instanceof Error?e.message:'Could not load announcements.';setError(message);notify(message)}}).finally(()=>{if(active)setBusy(false)});return()=>{active=false}},[notify]);return <><PageHeading eyebrow="COMMUNITY UPDATES" title="Announcements" subtitle="News and updates shared by organizations." />{busy?<div className="page-loading"><span className="spinner"/>Loading announcements…</div>:error?<div className="error-box">{error}</div>:<div className="list-panel">{items.length?items.map(a=><div className="announcement-row" key={a.$id}><div className="eyebrow">{fmtDate(a.created_at)}</div><h3>{field(a,'title','Announcement')}</h3><p>{field(a,'body')}</p></div>):<Empty icon={Bell} title="No announcements yet" text="New community updates will appear here."/>}</div>}</>}
+function Announcements({user,notify}:{user:MoxieUser;notify:(message:string)=>void}){
+ const [items,setItems]=useState<Row[]>([]);
+ const [busy,setBusy]=useState(true);
+ const [posting,setPosting]=useState(false);
+ const [error,setError]=useState('');
+ const [loadError,setLoadError]=useState('');
+ const [title,setTitle]=useState('');
+ const [body,setBody]=useState('');
+ const load=useCallback(async()=>{
+  setBusy(true);setLoadError('');
+  try{
+   const rows=await listRows(TABLE.announcements,[Query.orderDesc('created_at')],80);
+   setItems(rows);
+  }catch(loadError){
+   const message=loadError instanceof Error?loadError.message:'Could not load announcements.';
+   setLoadError(message);
+  }finally{setBusy(false)}
+ },[]);
+ useEffect(()=>{void load()},[load]);
+ const submit=async(event:React.FormEvent<HTMLFormElement>)=>{
+  event.preventDefault();setError('');setPosting(true);
+  try{
+   const {jwt}=await account.createJWT();
+   const response=await fetch('/api/announcements',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:`Bearer ${jwt}`},
+    body:JSON.stringify({title,body})
+   });
+   const text=await response.text();
+   let result:{announcement?:Row;error?:string}|null=null;
+   try{result=text?JSON.parse(text) as {announcement?:Row;error?:string}:null}catch{result=null}
+   if(!result)throw new Error(`Announcement service returned an invalid response (HTTP ${response.status}). Check the deployed Vercel API route.`);
+   if(!response.ok)throw new Error(result.error||'Could not publish the announcement.');
+   if(!result.announcement)throw new Error('Announcement was published but the server returned no announcement record.');
+   const announcement=result.announcement;
+   setItems(current=>[announcement,...current]);
+   setTitle('');setBody('');
+   notify('Announcement published.');
+  }catch(submitError){
+   setError(submitError instanceof Error?submitError.message:'Could not publish the announcement.');
+  }finally{setPosting(false)}
+ };
+ return <><PageHeading eyebrow="COMMUNITY UPDATES" title="Announcements" subtitle="News and updates shared by organizations."/>
+  {user.role==='org'&&<form className="announcement-form" onSubmit={submit}>
+   <div className="eyebrow">SHARE AN UPDATE</div>
+   <h2>Make an announcement</h2>
+   <label>Title<input value={title} onChange={event=>setTitle(event.target.value)} maxLength={120} required placeholder="A short headline"/></label>
+   <label>Announcement<textarea value={body} onChange={event=>setBody(event.target.value)} maxLength={2000} required rows={4} placeholder="Share an update with the Moxie community."/></label>
+   {error&&<div className="error-box" role="alert">{error}</div>}
+   <button type="submit" className="primary-btn" disabled={posting}>{posting?'Publishing…':'Publish announcement'} <ArrowRight size={15}/></button>
+  </form>}
+  {loadError&&<div className="error-box" role="alert">{loadError}</div>}
+  <div className="section-heading announcement-list-heading"><div><div className="eyebrow">LATEST NEWS</div><h2>Community announcements</h2></div><button type="button" className="outline-btn" onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/> Refresh</button></div>
+  {busy?<div className="page-loading"><span className="spinner"/>Loading announcements…</div>:loadError?null:<div className="list-panel">{items.length?items.map(item=><div className="announcement-row" key={item.$id}><div className="eyebrow">{fmtDate(field(item,'created_at',item.$createdAt||''))}</div><h3>{field(item,'title','Announcement')}</h3><p>{field(item,'body')}</p></div>):<Empty icon={Bell} title="No announcements yet" text="New community updates will appear here."/>}</div>}
+ </>;
+}

@@ -1,0 +1,87 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import handler from './announcements.js';
+
+function createResponse() {
+  return {
+    statusCode: 0,
+    headers: {},
+    body: null,
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; }
+  };
+}
+
+function configureEnvironment() {
+  vi.stubEnv('APPWRITE_ENDPOINT', 'https://appwrite.example/v1');
+  vi.stubEnv('APPWRITE_PROJECT_ID', 'test-project');
+  vi.stubEnv('MOXIE_SERVER_API_KEY', 'test-server-key');
+}
+
+describe('announcement publishing API', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('only allows organization Moxie accounts to publish', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'auth-user', email: 'volunteer@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 42, role: 'volunteer' }] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer appwrite-user-jwt' },
+      body: { title: 'Update', body: 'Our event is coming up.' }
+    }, response);
+
+    expect(response.statusCode).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('publishes an announcement with authenticated read and author-only edit permissions', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 42, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'announcement-row', title: 'Update', body: 'Our event is coming up.' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer appwrite-user-jwt' },
+      body: { title: ' Update ', body: ' Our event is coming up. ' }
+    }, response);
+
+    expect(response.statusCode).toBe(201);
+    expect(response.body.announcement.$id).toBe('announcement-row');
+    expect(fetchMock.mock.calls[2][1].headers['X-Appwrite-Key']).toBe('test-server-key');
+    const createRequest = JSON.parse(fetchMock.mock.calls[2][1].body);
+    expect(createRequest.data).toMatchObject({ title: 'Update', body: 'Our event is coming up.' });
+    expect(createRequest.permissions).toContain('read("users")');
+    expect(createRequest.permissions).toContain('update("user:org-auth-user")');
+  });
+
+  it('rejects invalid announcement content', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' })
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer appwrite-user-jwt' },
+      body: { title: ' '.repeat(121), body: '' }
+    }, response);
+
+    expect(response.statusCode).toBe(400);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

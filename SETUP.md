@@ -11,12 +11,13 @@ It is a responsive web app that can be installed from a supported mobile browser
 - Lookup of migrated Moxie user records by email, preserving existing numeric `userID` values.
 - Volunteer profile read/update, opportunity browsing, signup rows, bookmarks, notifications, announcements, and organization membership display.
 - TF-IDF opportunity recommendations personalized from profile skills/interests and recent opportunity activity.
+- A separate organization workspace with organization metrics, event publishing, and permission-scoped volunteer matching.
 - Community Help with curated guides and authenticated-member questions and replies.
 - Responsive navigation based on the existing PyQt6 volunteer and organization navigation groups.
 - PWA manifest, service worker, install prompt, and basic static-asset caching.
 - Notification list reads the existing `notifications` table and refreshes while the app is open. The service worker can display a standards-based push payload, but **phone lock-screen push is not fully configured by this ZIP alone**; it requires a trusted push sender/subscription setup. See Notifications below.
 
-Some desktop-only workflows are intentionally not represented as finished: QR check-in, exports, Google Calendar synchronization, volunteer matching algorithm, full organization reports/volunteer administration, imported-account activation, desktop OTP/MFA, and every one of the original 77 database methods. The PWA has placeholders where those workflows need careful porting.
+Some desktop-only workflows are intentionally not represented as finished: QR check-in, exports, Google Calendar synchronization, imported-account activation, desktop OTP/MFA, and every one of the original 77 database methods. The PWA has placeholders where those workflows need careful porting.
 
 ## 1. Configure the Appwrite web platform
 
@@ -52,7 +53,7 @@ Chat uses the Vercel serverless endpoint at `api/moxie-chat.js`. Deploy the app 
 
 - `GROQ_API_KEY`: a Groq API key, marked secret. This must only exist in the server environment and must never use a `VITE_` prefix.
 - `APPWRITE_ENDPOINT` and `APPWRITE_PROJECT_ID`: server-side values used to verify the signed-in user's Appwrite JWT. If these are not set, the endpoint can use the corresponding `VITE_APPWRITE_ENDPOINT` and `VITE_APPWRITE_PROJECT_ID` values.
-- `MOXIE_SERVER_API_KEY`: a server-only Appwrite API key used to verify the Moxie account role and publish announcements. Give it only the row read/write scopes needed for the `users` and `announcements` tables.
+- `MOXIE_SERVER_API_KEY`: a server-only Appwrite API key used to verify Moxie roles and publish announcements/events. Give it only read access to `users` and `organizations`, plus read/write access to `announcements` and `opportunities`.
 - The function uses Groq's `openai/gpt-oss-20b` production model. If Groq returns a model-not-found response, confirm the model is available to your Groq account and that Vercel deployed the latest function.
 
 The chat sends the current conversation to Groq to generate replies. It is not persisted in Moxie. The endpoint requires an authenticated Appwrite user, limits message sizes and request frequency, and does not return the Groq API key to the browser. For local testing with the Vercel function, use the Vercel CLI (`vercel dev`) and set the variables in your local Vercel environment; do not commit local secret files.
@@ -93,6 +94,10 @@ Recommended direction:
 - `organizations` and `announcements`: grant public read only if those records are intended to be public; restrict writes to organization owners/admin workflows.
 
 Organization announcements are published through the authenticated Vercel endpoint at `api/announcements.js`, which checks the caller's Moxie `users.role` before writing. Do not grant client-side create access to the `announcements` table. Enable row security and provide the Vercel `MOXIE_SERVER_API_KEY` with read access to `users` and read/write access to `announcements`. Announcement rows are readable by authenticated users; only their author receives update/delete permission. The table must include `announcementID` (integer), `title` (string, at least 120 characters), `body` (string, at least 2,000 characters), and `created_at` (date/time or string).
+
+Organizations have a separate workspace: Dashboard, Events, Volunteers, Announcements, FAQ, Chat with Moxie, Community Help, and Organization Profile. The Organization Profile page edits `org_name`, `description`, `mission`, `city`, `state`, `phone`, and `website` on the signed-in organization's row in `organizations`; ensure these attributes exist and that the organization has update permission for its own row. The Events page publishes opportunities through `api/opportunities.js`; the endpoint validates the Appwrite JWT and Moxie organization role, then writes the opportunity with authenticated-user read permission and author-only update/delete permissions. The `opportunities` table must support `opportunityID`, `orgID`, `title`, `description`, `category`, `city`, `state`, `event_date`, `is_remote`, and `created_at`. `event_date` is omitted when no date is provided and otherwise receives a `YYYY-MM-DD` value, so use a compatible string attribute. New records use the organization's numeric `orgID`, or its Moxie `userID` if no `orgID` is set on its organization profile.
+
+Organization signup/hour metrics and volunteer matches only use rows the organization can already read under Appwrite permissions. If volunteer profiles are not readable, the Volunteers page reports that access is unavailable and does not expose profiles. To enable discovery, configure row-level read access only for volunteer profiles intended to be discoverable; do not make all volunteer profiles public. Matching compares visible volunteer skills, bio, interests, and career cluster against the organization's mission and published opportunities. Contact details are not shown in match cards.
 
 The volunteer Organizations page loads up to 300 readable rows from `organizations` as a public directory. Appwrite row reads can expose every attribute on a row, not just the fields shown in the UI. Do not grant public read to organization rows that contain private data; use rows containing only public information or a separate public directory table.
 

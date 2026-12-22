@@ -15,6 +15,7 @@ import {
 } from './lib/recommendations';
 import './opportunity-filters.css';
 import './announcements.css';
+import './organization-workspace.css';
 import MonthCalendar from './components/MonthCalendar';
 import CommunityHelp from './components/CommunityHelp';
 import MoxieChat from './components/MoxieChat';
@@ -28,10 +29,10 @@ const volunteerNav = [
   { group:'Account', items:[['Profile','profile',UserRound]] }
 ] as const;
 const orgNav = [
-  { group:'Home', items:[['Overview','overview',Home],['Announcements','announcements',Bell]] },
-  { group:'Opportunities', items:[['My opportunities','org-opportunities',BriefcaseBusiness],['Recommendations','match',Sparkles]] },
-  { group:'People', items:[['Volunteers','volunteers',Users],['Reports','reports',Activity]] },
-  { group:'Account', items:[['Chat with Moxie','help',MessageCircle],['Community Help','community-help',CircleHelp]] }
+  { group:'Workspace', items:[['Dashboard','overview',Home]] },
+  { group:'Manage', items:[['Events','org-opportunities',CalendarDays],['Volunteers','volunteers',Users],['Announcements','announcements',Bell]] },
+  { group:'Support', items:[['FAQ','faq',CircleHelp],['Chat with Moxie','help',MessageCircle],['Community Help','community-help',MessageCircle]] },
+  { group:'Account', items:[['Organization profile','profile',Building2]] }
 ] as const;
 const fmtDate = (value?: string) => value ? new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : 'Date to be announced';
 const field = (row: Row | null, key: string, fallback = '') => row?.[key] == null ? fallback : String(row[key]);
@@ -80,7 +81,7 @@ export default function App() {
 }
 function isUnauthorized(error:unknown){return typeof error==='object'&&error!==null&&'code' in error&&Number(error.code)===401}
 function errorMessage(error:unknown){return error instanceof Error?error.message:'Unable to restore your saved session. Check your connection and Appwrite configuration.'}
-function pageLabel(page:Page){return ({overview:'Dashboard',notifications:'Notifications',browse:'Browse Events',match:'Volunteer Match',bookmarks:'Bookmarks',calendar:'Calendar',events:'My Events',opportunity:'Opportunity details',organizations:'Organizations','my-organizations':'My Organizations',organization:'Organization details',help:'Chat with Moxie',faq:'FAQ','community-help':'Community Help',profile:'Profile', 'org-opportunities':'My Opportunities',volunteers:'Volunteers',reports:'Reports',announcements:'Announcements'} as Record<Page,string>)[page]}
+function pageLabel(page:Page){return ({overview:'Dashboard',notifications:'Notifications',browse:'Browse Events',match:'Volunteer Match',bookmarks:'Bookmarks',calendar:'Calendar',events:'My Events',opportunity:'Opportunity details',organizations:'Organizations','my-organizations':'My Organizations',organization:'Organization details',help:'Chat with Moxie',faq:'FAQ','community-help':'Community Help',profile:'Profile', 'org-opportunities':'Events',volunteers:'Volunteers',reports:'Reports',announcements:'Announcements'} as Record<Page,string>)[page]}
 function ConfigScreen(){return <div className="config-screen"><img src="/moxie-logo.png"/><div className="auth-card"><h1>Connect Moxie to Appwrite</h1><p>Copy <code>.env.example</code> to <code>.env</code> and add your Appwrite project ID. No admin API key belongs in this PWA.</p><ol><li>Set the Appwrite endpoint and project ID.</li><li>Keep database ID as <code>moxie</code>.</li><li>Add your deployed bootstrap Function ID to enable new registrations.</li></ol><p className="muted">Then restart the development server.</p></div></div>}
 function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;notify:(s:string)=>void;initialError:string}){
  const [mode,setMode]=useState<'login'|'register'>('login');const [role,setRole]=useState<'volunteer'|'org'>('volunteer');const [name,setName]=useState('');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');
@@ -92,6 +93,10 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
  const [organizationsError,setOrganizationsError]=useState('');
  const [membershipError,setMembershipError]=useState('');
  const [organizationMemberships,setOrganizationMemberships]=useState<Row[]>([]);
+ const [visibleVolunteerProfiles,setVisibleVolunteerProfiles]=useState<Row[]>([]);
+ const [organizationSignups,setOrganizationSignups]=useState<Row[]>([]);
+ const [volunteerAccessError,setVolunteerAccessError]=useState('');
+ const [organizationSignupError,setOrganizationSignupError]=useState('');
  const [joiningOrganization,setJoiningOrganization]=useState(false);
  const [selectedOrganization,setSelectedOrganization]=useState<Row|null>(null);
  const [organizationReturnPage,setOrganizationReturnPage]=useState<Page>('organizations');
@@ -118,7 +123,23 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
      setOrganizationMemberships([]);setMembershipError(message);
      notify(`Your organization membership status could not load: ${message}`);
     }
-   }else{setOrgs([]);setOrganizationMemberships([]);}
+   }else{
+    setOrgs([]);setOrganizationMemberships([]);
+    try{
+     setVisibleVolunteerProfiles(await listRows(TABLE.volunteerProfiles,[],300));
+     setVolunteerAccessError('');
+    }catch(error){
+     setVisibleVolunteerProfiles([]);
+     setVolunteerAccessError(error instanceof Error?error.message:'Volunteer profiles are not readable for this organization.');
+    }
+    try{
+     setOrganizationSignups(await listRows(TABLE.eventSignups,[],300));
+     setOrganizationSignupError('');
+    }catch(error){
+     setOrganizationSignups([]);
+     setOrganizationSignupError(error instanceof Error?error.message:'Signup statistics are not readable for this organization.');
+    }
+   }
   }catch(e:any){notify(`Could not load some Moxie data: ${e.message||'check Appwrite permissions'}`)}
   finally{setLoading(false)}
  },[user,notify]);
@@ -137,6 +158,29 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
   return orgs.filter(organization=>organization.orgID!=null&&joinedIds.has(String(organization.orgID)));
  },[orgs,organizationMemberships]);
  const upcoming=useMemo(()=>filterOpportunities(opps,{search:'',category:'',startDate:'',endDate:'',attendance:'any',location:'',origin:null,radiusMiles:null}),[opps]);
+ const organizationOpportunities=useMemo(()=>opps.filter(opportunity=>
+  sameOpportunityId(opportunity.orgID,profile?.orgID??user.userID)||
+  sameOpportunityId(opportunity.userID,user.userID)
+ ),[opps,profile,user.userID]);
+ const organizationOpportunityIds=useMemo(()=>new Set(organizationOpportunities.map(opportunity=>String(opportunity.opportunityID))),[organizationOpportunities]);
+ const organizationOpportunitySignups=useMemo(()=>organizationSignups.filter(signup=>
+  organizationOpportunityIds.has(String(signup.opportunityID))
+ ),[organizationSignups,organizationOpportunityIds]);
+ const suitableVolunteers=useMemo(()=>{
+  const organizationContext={
+   skills:[field(profile,'mission'),field(profile,'description'),...organizationOpportunities.map(opportunity=>[
+    field(opportunity,'title'),field(opportunity,'description'),field(opportunity,'category')
+   ].join(' '))].filter(Boolean).join(' ')
+  };
+  const volunteerListings=visibleVolunteerProfiles.map(volunteer=>({
+   ...volunteer,
+   title:[field(volunteer,'first_name'),field(volunteer,'last_name')].filter(Boolean).join(' ')||'Volunteer',
+   description:[field(volunteer,'skills'),field(volunteer,'bio'),field(volunteer,'interests')].filter(Boolean).join(' '),
+   category:field(volunteer,'career_cluster'),
+   event_date:'2099-12-31'
+  }));
+  return recommendOpportunities(volunteerListings,organizationContext,[]).filter(match=>match.score>0).slice(0,30);
+ },[visibleVolunteerProfiles,profile,organizationOpportunities]);
  const recommendationSignals=useMemo(()=>{
   const savedSignals=bookmarks.flatMap(bookmark=>{
    const opportunityId=opportunityRecommendationId(bookmark);
@@ -205,14 +249,22 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
    notify(`Could not join organization: ${message}`);
   }finally{setJoiningOrganization(false)}
  };
- const updateProfile=async(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();const form=new FormData(e.currentTarget);const fields=Object.fromEntries(form.entries());try{if(user.role==='volunteer'&&profile){await tables.updateRow({databaseId,tableId:TABLE.volunteerProfiles,rowId:profile.$id,data:{first_name:fields.first_name,last_name:fields.last_name,city:fields.city,state:fields.state,bio:fields.bio,phone:fields.phone,high_school:fields.high_school,skills:fields.skills}});setProfile({...profile,...fields});notify('Profile updated.')}else notify('Organization profile editing will be enabled after its fields and permissions are confirmed.')}catch(e:any){notify(`Profile save failed: ${e.message}`)}};
+ const updateProfile=async(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();const form=new FormData(e.currentTarget);const fields=Object.fromEntries(form.entries());try{if(profile){const data=user.role==='volunteer'?{first_name:fields.first_name,last_name:fields.last_name,city:fields.city,state:fields.state,bio:fields.bio,phone:fields.phone,high_school:fields.high_school,skills:fields.skills}:{org_name:fields.org_name,description:fields.description,mission:fields.mission,city:fields.city,state:fields.state,phone:fields.phone,website:fields.website};const tableId=user.role==='volunteer'?TABLE.volunteerProfiles:TABLE.organizations;await tables.updateRow({databaseId,tableId,rowId:profile.$id,data});setProfile({...profile,...fields});notify('Profile updated.')}else notify('No profile record is available to update.')}catch(e:any){notify(`Profile save failed: ${e.message}`)}};
  const signupRows: Array<Row & {opportunity: Row|null}>=signups.map(s=>({...s,opportunity:oppById.get(String(s.opportunityID)) ?? null}));
  const dashboardRecommendations=user.role==='volunteer'?recommendations.slice(0,3):[];
  const dashboardReasonLabel={profile:'Matches your profile',activity:'Based on your activity','profile-activity':'Profile + activity match',upcoming:'Recommended for you'};
  if(loading)return <div className="page-loading"><span className="spinner"/>Loading your Moxie data…</div>;
+ if(page==='overview'&&user.role==='org')return <OrganizationDashboard
+  organization={profile}
+  opportunities={organizationOpportunities}
+  signups={organizationOpportunitySignups}
+  signupError={organizationSignupError}
+  onEvents={()=>setPage('org-opportunities')}
+  onVolunteers={()=>setPage('volunteers')}
+ />;
  if(page==='overview')return <><div className="welcome-banner"><div><h2>{profile?.first_name?`Hello, ${field(profile,'first_name')}!`:profile?.org_name?`Welcome, ${field(profile,'org_name')}!`:'Welcome to Moxie!'}</h2><p>{user.role==='org'?'Ready to bring more helping hands to your next opportunity?':'Find something meaningful to do with the time you have.'}</p><button className="banner-btn" onClick={()=>setPage(user.role==='org'?'org-opportunities':'browse')}>{user.role==='org'?'Manage opportunities':'Explore opportunities'}</button></div><div className="banner-art"><HeartHandshake size={112} strokeWidth={1}/><Sparkles className="sparkle-one"/><Sparkles className="sparkle-two"/></div></div><div className="stats-grid"><Stat icon={CalendarDays} label="My signups" value={signups.length}/><Stat icon={Bell} label="Unread updates" value={notifications.filter(n=>!n.read_at).length}/><Stat icon={Bookmark} label="Saved events" value={bookmarks.length}/><Stat icon={Clock3} label="Hours logged" value={signups.reduce((a,s)=>a+Number(s.hours_logged||0),0).toFixed(1)}/></div><div className="section-heading"><div><h2>{user.role==='org'?'Recent opportunities':'Recommended Opportunities'}</h2></div><button className="text-btn" onClick={()=>setPage(user.role==='org'?'org-opportunities':'match')}>{user.role==='org'?'View all':'See all matches'} </button></div>{user.role==='volunteer'?<div className="opportunity-grid recommendation-grid">{dashboardRecommendations.map(({item,reason})=><div key={item.$id}><span className="recommendation-reason">{dashboardReasonLabel[reason]}</span><OpportunityCard item={item} saved={bookmarks.some(b=>String(b.opportunityID)===String(item.opportunityID))} signedUp={signups.some(s=>sameOpportunityId(s.opportunityID,item.opportunityID))} onSave={()=>toggleBookmark(item)} onSignup={()=>signup(item)} onDetails={()=>openOpportunity(item,'overview')}/></div>)}</div>:<div className="opportunity-grid">{upcoming.slice(0,3).map(o=><OpportunityCard key={o.$id} item={o} saved={bookmarks.some(b=>Number(b.opportunityID)===Number(o.opportunityID))} signedUp={signups.some(s=>sameOpportunityId(s.opportunityID,o.opportunityID))} onSave={()=>toggleBookmark(o)} onSignup={()=>signup(o)} onDetails={()=>openOpportunity(o,'overview')}/>)}</div>}</>;
  if(page==='notifications')return <><PageHeading eyebrow="STAY IN THE LOOP" title="Notifications" subtitle="Updates about your opportunities, signups, and community." action={<button className="outline-btn" onClick={()=>setRefresh(v=>v+1)}><RefreshCw size={15}/> Refresh</button>}/><div className="list-panel">{notifications.length?notifications.map(n=><div className={`notification-row ${!n.read_at?'unread':''}`} key={n.$id}><div className="notification-icon"><Bell size={18}/></div><div className="notification-copy"><b>{field(n,'message','Moxie update')}</b><span>{field(n,'type','Update')} · {fmtDate(n.created_at)}</span></div>{!n.read_at&&<button className="small-text-btn" onClick={()=>markRead(n)}>Mark read</button>}</div>):<Empty icon={Bell} title="You're all caught up" text="New updates will appear here."/>}</div></>;
- if(page==='org-opportunities'&&user.role==='org')return <><PageHeading eyebrow="ORGANIZATION TOOLS" title="Your opportunities" subtitle="Manage the opportunities created by your organization."/><Empty icon={BriefcaseBusiness} title="Opportunity management is not connected yet" text="This page does not yet load organization-owned opportunities."/></>;
+ if(page==='org-opportunities'&&user.role==='org')return <OrganizationEvents user={user} organization={profile} opportunities={organizationOpportunities} signups={organizationOpportunitySignups} onCreated={()=>setRefresh(value=>value+1)}/>;
  if(page==='browse')return <><PageHeading eyebrow="FIND YOUR NEXT STEP" title="Explore opportunities" subtitle="Discover ways to contribute your time, skills, and energy." />{user.role==='volunteer'&&recommendations.length>0&&<section className="browse-recommendations"><div className="section-heading"><div><div className="eyebrow">HANDPICKED FOR YOU</div><h2>Recommended Opportunities</h2></div><button className="text-btn" onClick={()=>setPage('match')}>See all matches <ArrowRight size={15}/></button></div><div className="opportunity-grid recommendation-grid">{recommendations.slice(0,3).map(({item,reason})=>{const reasonLabel={profile:'Matches your profile',activity:'Based on your activity','profile-activity':'Profile + activity match',upcoming:'Recommended for you'}[reason];return <div key={item.$id}><span className="recommendation-reason">{reasonLabel}</span><OpportunityCard item={item} saved={bookmarks.some(b=>String(b.opportunityID)===String(item.opportunityID))} signedUp={signups.some(s=>sameOpportunityId(s.opportunityID,item.opportunityID))} onSave={()=>toggleBookmark(item)} onSignup={()=>signup(item)} onDetails={()=>openOpportunity(item,'browse')}/></div>})}</div></section>}<div className="search-row"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search opportunities…"/></div><div className="opportunity-filters"><label className="opportunity-filter">Category<select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{categories.map(category=><option key={category} value={category}>{category}</option>)}</select></label><label className="opportunity-filter">From<input type="date" value={startDate} max={endDate||undefined} onChange={e=>setStartDate(e.target.value)}/></label><label className="opportunity-filter">To<input type="date" value={endDate} min={startDate||undefined} onChange={e=>setEndDate(e.target.value)}/></label><label className="opportunity-filter">Type<select value={attendanceFilter} onChange={e=>setAttendanceFilter(e.target.value as OpportunityAttendanceFilter)}><option value="any">Remote or in person</option><option value="remote">Remote</option><option value="in-person">In person</option></select></label><label className="opportunity-filter">City, state, or location<input value={locationFilter} onChange={e=>setLocationFilter(e.target.value)} placeholder="e.g. Atlanta, GA"/></label><div className="opportunity-filter location-filter"><span>Distance</span><button type="button" className="outline-btn" onClick={useMyLocation}>{origin?'Update my location':'Use my location'}</button><select aria-label="Maximum distance" value={radiusMiles} disabled={!origin} onChange={e=>setRadiusMiles(Number(e.target.value))}><option value={5}>Within 5 miles</option><option value={10}>Within 10 miles</option><option value={25}>Within 25 miles</option><option value={50}>Within 50 miles</option><option value={100}>Within 100 miles</option></select></div><button type="button" className="text-btn clear-filters" onClick={resetOpportunityFilters}>Clear filters</button></div>{locationError&&<p className="filter-error" role="status">{locationError}</p>}{origin&&<p className="filter-help">Distance results include only opportunities with valid latitude and longitude.</p>}<div className="result-count">{filtered.length} opportunit{filtered.length===1?'y':'ies'}</div><div className="opportunity-grid">{filtered.map(o=><OpportunityCard key={o.$id} item={o} saved={bookmarks.some(b=>Number(b.opportunityID)===Number(o.opportunityID))} signedUp={signups.some(s=>sameOpportunityId(s.opportunityID,o.opportunityID))} onSave={()=>toggleBookmark(o)} onSignup={()=>signup(o)} onDetails={()=>openOpportunity(o,'browse')}/>)}</div>{!filtered.length&&<Empty icon={Compass} title="No opportunities found" text="Try adjusting or clearing your filters." action={resetOpportunityFilters} actionLabel="Clear filters"/>}</>;
  if(page==='bookmarks'){const saved=bookmarks.map(b=>oppById.get(String(b.opportunityID))).filter(Boolean) as Row[];const upcomingSaved=saved.filter(o=>upcoming.some(item=>item.$id===o.$id));return <><PageHeading eyebrow="KEEP THE GOOD ONES CLOSE" title="Bookmarks" subtitle="Opportunities you have saved for later."/><div className="opportunity-grid">{upcomingSaved.map(o=><OpportunityCard key={o.$id} item={o} saved signedUp={signups.some(s=>sameOpportunityId(s.opportunityID,o.opportunityID))} onSave={()=>toggleBookmark(o)} onSignup={()=>signup(o)} onDetails={()=>openOpportunity(o,'bookmarks')}/>)}</div>{!upcomingSaved.length&&<Empty icon={Bookmark} title="Nothing saved yet" text="Tap the bookmark on an opportunity to keep it here." action={()=>setPage('browse')} actionLabel="Browse opportunities"/>}</>}
  if(page==='calendar')return <MonthCalendar signups={signupRows} userId={user.userID} onBrowse={()=>setPage('browse')} onOpenOpportunity={opportunity=>openOpportunity(opportunity,'calendar')}/>;
@@ -226,18 +278,98 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
  if(page==='organization')return <><PageHeading eyebrow="YOUR COMMUNITY" title="Organization details" subtitle="This organization could not be loaded."/><button className="outline-btn" onClick={()=>setPage(organizationReturnPage)}><ArrowLeft size={15}/> Go back</button></>;
  if(page==='organizations')return <><PageHeading eyebrow="YOUR COMMUNITY" title="Organizations" subtitle="Browse organizations sharing opportunities with the Moxie community."/>{membershipError&&<div className="error-box organization-directory-error" role="status">Membership status could not be checked, so joining is temporarily unavailable. Details: {membershipError}</div>}<div className="opportunity-grid">{orgs.map(o=>{const joined=organizationMemberships.some(member=>sameOpportunityId(member.orgID,o.orgID));return <div className="org-card" key={o.$id}><div className="org-mark"><Building2/></div><h3>{field(o,'org_name','Organization')}</h3><p>{field(o,'description','A community organization on Moxie.')}</p><span><MapPin size={14}/>{[field(o,'city'),field(o,'state')].filter(Boolean).join(', ')||'Location not listed'}</span><div className="org-card-actions"><button type="button" className="outline-btn" onClick={()=>openOrganization(o,'organizations')}>Details</button><button type="button" className="primary-btn org-join-button" disabled={joined||joiningOrganization||Boolean(membershipError)||o.orgID==null} onClick={()=>joinOrganization(o)}>{joined?'Joined':joiningOrganization?'Joining…':'Join'}</button></div></div>})}</div>{!orgs.length&&organizationsError?<div className="error-box organization-directory-error" role="alert">Could not load organizations. In Appwrite, grant read access to only organization rows and fields intended to be public. Details: {organizationsError}</div>:!orgs.length&&<Empty icon={Building2} title="No organizations listed yet" text="The public directory is empty. Add organization profiles in Appwrite to show them here."/>}</>;
  if(page==='my-organizations')return <><PageHeading eyebrow="YOUR COMMUNITY" title="My Organizations" subtitle="Organizations you have joined."/>{membershipError&&<div className="error-box organization-directory-error" role="alert">Could not load your memberships. Details: {membershipError}</div>}{organizationsError&&<div className="error-box organization-directory-error" role="status">Organization details could not load. Check public read access for the organizations table.</div>}<div className="opportunity-grid">{joinedOrganizations.map(o=><div className="org-card" key={o.$id}><div className="org-mark"><Building2/></div><h3>{field(o,'org_name','Organization')}</h3><p>{field(o,'description','A community organization on Moxie.')}</p><span><MapPin size={14}/>{[field(o,'city'),field(o,'state')].filter(Boolean).join(', ')||'Location not listed'}</span><div className="org-card-actions"><button type="button" className="outline-btn" onClick={()=>openOrganization(o,'my-organizations')}>Details</button><span className="status-pill">Joined</span></div></div>)}</div>{!membershipError&&!organizationsError&&!joinedOrganizations.length&&<Empty icon={Building2} title="No joined organizations yet" text="Join organizations from the Organizations directory to see them here." action={()=>setPage('organizations')} actionLabel="Browse organizations"/>}</>;
- if(page==='profile')return <><PageHeading eyebrow="MAKE IT YOURS" title="Profile & Settings" subtitle="Keep your information up to date."/><div className="form-panel"><div className="profile-head"><div className="profile-avatar">{field(profile,'first_name',user.email).slice(0,1).toUpperCase()}</div><div><h3>{field(profile,'first_name',user.email.split('@')[0])} {field(profile,'last_name')}</h3><p>{user.email}</p><span className="status-pill">{user.role==='org'?'Organization':'Volunteer'}</span></div></div>{user.role==='volunteer'?<form className="profile-form" onSubmit={updateProfile}><div className="form-grid"><label>First name<input name="first_name" defaultValue={field(profile,'first_name')}/></label><label>Last name<input name="last_name" defaultValue={field(profile,'last_name')}/></label><label>City<input name="city" defaultValue={field(profile,'city')}/></label><label>State<input name="state" defaultValue={field(profile,'state','GA')}/></label><label>High school<input name="high_school" defaultValue={field(profile,'high_school')}/></label><label>Phone<input name="phone" defaultValue={field(profile,'phone')}/></label><label className="span-two">Skills<input name="skills" defaultValue={field(profile,'skills')} placeholder="e.g. tutoring, event planning"/></label><label className="span-two">About me<textarea name="bio" rows={4} defaultValue={field(profile,'bio')}/></label></div><button className="primary-btn">Save changes <Check size={16}/></button></form>:<p className="muted">Organization profile editing will be added after we confirm the exact organization profile fields and permissions in your Appwrite project.</p>}</div></>;
+ if(page==='profile')return <><PageHeading eyebrow="MAKE IT YOURS" title={user.role==='org'?'Organization profile':'Profile & Settings'} subtitle={user.role==='org'?'Keep your public organization details up to date.':'Keep your information up to date.'}/><div className="form-panel"><div className="profile-head"><div className="profile-avatar">{field(profile,user.role==='org'?'org_name':'first_name',user.email).slice(0,1).toUpperCase()}</div><div><h3>{user.role==='org'?field(profile,'org_name',user.email.split('@')[0]):`${field(profile,'first_name',user.email.split('@')[0])} ${field(profile,'last_name')}`}</h3><p>{user.email}</p><span className="status-pill">{user.role==='org'?'Organization':'Volunteer'}</span></div></div>{user.role==='volunteer'?<form className="profile-form" onSubmit={updateProfile}><div className="form-grid"><label>First name<input name="first_name" defaultValue={field(profile,'first_name')}/></label><label>Last name<input name="last_name" defaultValue={field(profile,'last_name')}/></label><label>City<input name="city" defaultValue={field(profile,'city')}/></label><label>State<input name="state" defaultValue={field(profile,'state','GA')}/></label><label>High school<input name="high_school" defaultValue={field(profile,'high_school')}/></label><label>Phone<input name="phone" defaultValue={field(profile,'phone')}/></label><label className="span-two">Skills<input name="skills" defaultValue={field(profile,'skills')} placeholder="e.g. tutoring, event planning"/></label><label className="span-two">About me<textarea name="bio" rows={4} defaultValue={field(profile,'bio')}/></label></div><button className="primary-btn">Save changes <Check size={16}/></button></form>:<form className="profile-form" onSubmit={updateProfile}><div className="form-grid"><label className="span-two">Organization name<input name="org_name" defaultValue={field(profile,'org_name')} required maxLength={150}/></label><label>City<input name="city" defaultValue={field(profile,'city')}/></label><label>State<input name="state" defaultValue={field(profile,'state')}/></label><label>Phone<input name="phone" type="tel" defaultValue={field(profile,'phone')}/></label><label>Website<input name="website" type="url" defaultValue={field(profile,'website',field(profile,'website_url',field(profile,'url')))} placeholder="https://example.org"/></label><label className="span-two">Description<textarea name="description" rows={3} defaultValue={field(profile,'description')}/></label><label className="span-two">Mission<textarea name="mission" rows={4} defaultValue={field(profile,'mission')}/></label></div><button className="primary-btn">Save organization profile <Check size={16}/></button></form>}</div></>;
  if(page==='match')return user.role==='volunteer'
   ?<VolunteerMatchQuiz answers={volunteerQuiz} recommendations={recommendations} bookmarks={bookmarks} signups={signups} onComplete={completeVolunteerQuiz} onSave={toggleBookmark} onSignup={signup} onDetails={opportunity=>openOpportunity(opportunity,'match')}/>
-  :<RecommendationPanel user={user} recommendations={recommendations} bookmarks={bookmarks} signups={signups} onSave={toggleBookmark} onSignup={signup} onDetails={opportunity=>openOpportunity(opportunity,'match')} onClearHistory={resetRecommendationHistory} onBrowse={()=>setPage('browse')}/>;
+  :<OrganizationVolunteerMatches volunteers={suitableVolunteers} accessError={volunteerAccessError} organizationName={field(profile,'org_name','your organization')}/>;
  if(page==='community-help')return <CommunityHelp user={user}/>;
  if(page==='announcements')return <Announcements user={user} notify={notify}/>;
+ if(page==='volunteers'&&user.role==='org')return <OrganizationVolunteerMatches volunteers={suitableVolunteers} accessError={volunteerAccessError} organizationName={field(profile,'org_name','your organization')}/>;
  if(page==='volunteers'||page==='reports')return <><PageHeading eyebrow="ORGANIZATION TOOLS" title={page==='volunteers'?'Volunteers':'Reports'} subtitle="Organization management tools for your Moxie workspace."/><Empty icon={page==='volunteers'?Users:Activity} title="This workspace is being connected" text="The desktop app has more detailed volunteer-management and reporting workflows. These are being ported to the PWA after the core data and permissions are verified."/></>;
  if(page==='help')return <MoxieChat user={user}/>;
  if(page==='faq')return <><PageHeading eyebrow="HERE TO HELP" title="Frequently Asked Questions" subtitle="A few quick answers to help you get moving."/><div className="faq-list"><details open><summary>How do I find volunteer opportunities?</summary><p>Open Browse Events to search the opportunities currently listed in Moxie. You can save an opportunity or sign up from its card.</p></details><details><summary>How do notifications work?</summary><p>Moxie notifications are stored in your account and appear in the Notifications page. This PWA refreshes them while the app is open. Background phone push requires the separate push-delivery setup described in SETUP.md.</p></details><details><summary>Can I use the same account on desktop and phone?</summary><p>Yes. The desktop and PWA versions are designed to use the same Appwrite Auth account and Moxie database.</p></details><details><summary>How do I install Moxie?</summary><p>Open the deployed HTTPS site in your phone browser and choose Add to Home Screen or Install.</p></details></div></>;
  return <PageHeading eyebrow="MOXIE" title="Coming soon" subtitle="This section is part of the next PWA integration milestone."/>;
 }
 function PageHeading({eyebrow,title,subtitle,action}:{eyebrow:string;title:string;subtitle:string;action?:React.ReactNode}){return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{subtitle}</p></div>{action}</div>}
+function OrganizationDashboard({organization,opportunities,signups,signupError,onEvents,onVolunteers}:{organization:Row|null;opportunities:Row[];signups:Row[];signupError:string;onEvents:()=>void;onVolunteers:()=>void}){
+ const upcoming=opportunities.filter(opportunity=>!opportunity.event_date||new Date(String(opportunity.event_date)).getTime()>=Date.now());
+ const signupCount=opportunities.reduce((total,opportunity)=>total+signups.filter(signup=>String(signup.opportunityID)===String(opportunity.opportunityID)).length,0);
+ const hours=signups.reduce((total,signup)=>total+Number(signup.hours_logged||0),0);
+ return <><PageHeading eyebrow="ORGANIZATION WORKSPACE" title={`Welcome, ${field(organization,'org_name','organization')}`} subtitle="Your impact at a glance. Manage events and connect with volunteers." action={<button type="button" className="primary-btn org-dashboard-create" onClick={onEvents}>Create an event <Plus size={16}/></button>}/>
+  <div className="org-dashboard-stats">
+   <Stat icon={BriefcaseBusiness} label="Published opportunities" value={opportunities.length}/>
+   <Stat icon={CalendarDays} label="Upcoming events" value={upcoming.length}/>
+   <Stat icon={Users} label="Volunteer signups" value={signupError?'—':signupCount}/>
+   <Stat icon={Clock3} label="Volunteer hours logged" value={signupError?'—':hours.toFixed(1)}/>
+  </div>
+  {signupError&&<p className="filter-help" role="status">Signup and hour totals are hidden because your current Appwrite permissions do not allow reading volunteer signup rows.</p>}
+  <div className="org-dashboard-columns">
+   <section className="org-dashboard-section"><div className="section-heading"><div><div className="eyebrow">YOUR PROGRAMS</div><h2>Upcoming events</h2></div><button type="button" className="text-btn" onClick={onEvents}>Manage events <ArrowRight size={15}/></button></div>
+    {upcoming.slice(0,4).length?<div className="org-dashboard-event-list">{upcoming.slice(0,4).map(opportunity=><div className="org-dashboard-event" key={opportunity.$id}><div className="date-tile"><b>{opportunity.event_date?new Date(String(opportunity.event_date)).getDate():'—'}</b><span>{opportunity.event_date?new Date(String(opportunity.event_date)).toLocaleDateString(undefined,{month:'short'}):'TBD'}</span></div><div><strong>{field(opportunity,'title','Volunteer event')}</strong><span>{field(opportunity,'category','Community')} · {field(opportunity,'city',opportunity.is_remote?'Remote':'Location TBD')}</span></div></div>)}</div>:<Empty icon={CalendarDays} title="No upcoming events" text="Create your first volunteer opportunity to get started." action={onEvents} actionLabel="Create an event"/>}
+   </section>
+   <section className="org-dashboard-cta"><div className="notification-icon"><Users size={20}/></div><h2>Find volunteers who fit</h2><p>See suitable volunteers based on the skills and interests their profiles make available to your organization.</p><button type="button" className="outline-btn" onClick={onVolunteers}>View volunteer matches <ArrowRight size={15}/></button></section>
+  </div>
+ </>;
+}
+function OrganizationEvents({user,organization,opportunities,signups,onCreated}:{user:MoxieUser;organization:Row|null;opportunities:Row[];signups:Row[];onCreated:()=>void}){
+ const [title,setTitle]=useState('');
+ const [description,setDescription]=useState('');
+ const [category,setCategory]=useState('');
+ const [eventDate,setEventDate]=useState('');
+ const [city,setCity]=useState(field(organization,'city'));
+ const [state,setState]=useState(field(organization,'state'));
+ const [isRemote,setIsRemote]=useState(false);
+ const [posting,setPosting]=useState(false);
+ const [error,setError]=useState('');
+ const [notice,setNotice]=useState('');
+ const submit=async(event:React.FormEvent<HTMLFormElement>)=>{
+  event.preventDefault();setPosting(true);setError('');setNotice('');
+  try{
+   const {jwt}=await account.createJWT();
+   const response=await fetch('/api/opportunities',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:`Bearer ${jwt}`},
+    body:JSON.stringify({title,description,category,eventDate,city,state,isRemote})
+   });
+   const text=await response.text();
+   let result:{opportunity?:Row;error?:string}|null=null;
+   try{result=text?JSON.parse(text) as {opportunity?:Row;error?:string}:null}catch{result=null}
+   if(!result)throw new Error(`Event service returned an invalid response (HTTP ${response.status}). Check the deployed Vercel API route.`);
+   if(!response.ok)throw new Error(result.error||'Could not publish the event.');
+   if(!result.opportunity)throw new Error('The event service returned no opportunity record.');
+   setTitle('');setDescription('');setCategory('');setEventDate('');
+   setNotice('Your event is published and visible to Moxie volunteers.');
+   onCreated();
+  }catch(submitError){
+   setError(submitError instanceof Error?submitError.message:'Could not publish the event.');
+  }finally{setPosting(false)}
+ };
+ return <><PageHeading eyebrow="ORGANIZATION TOOLS" title="Events" subtitle="Create volunteer opportunities and manage your organization's upcoming events."/>
+  <form className="org-event-form" onSubmit={submit}>
+   <div><div className="eyebrow">GROW YOUR TEAM</div><h2>Create a volunteer event</h2><p>Publish an opportunity for volunteers to discover and sign up.</p></div>
+   <div className="form-grid">
+    <label className="span-two">Event title<input value={title} onChange={event=>setTitle(event.target.value)} maxLength={150} required placeholder="e.g. Community garden workday"/></label>
+    <label>Category<input value={category} onChange={event=>setCategory(event.target.value)} maxLength={80} required placeholder="e.g. Environment"/></label>
+    <label>Date<input type="date" value={eventDate} onChange={event=>setEventDate(event.target.value)}/></label>
+    <label>City<input value={city} onChange={event=>setCity(event.target.value)} maxLength={120} disabled={isRemote}/></label>
+    <label>State<input value={state} onChange={event=>setState(event.target.value)} maxLength={80} disabled={isRemote}/></label>
+    <label className="span-two">Description<textarea value={description} onChange={event=>setDescription(event.target.value)} maxLength={5000} required rows={4} placeholder="What will volunteers do, and what should they know?"/></label>
+   </div>
+   <label className="org-remote-option"><input type="checkbox" checked={isRemote} onChange={event=>setIsRemote(event.target.checked)}/> This is a remote opportunity</label>
+   {error&&<div className="error-box" role="alert">{error}</div>}
+   {notice&&<div className="org-form-success" role="status">{notice}</div>}
+   <button type="submit" className="primary-btn" disabled={posting}>{posting?'Publishing…':'Publish event'} <ArrowRight size={15}/></button>
+  </form>
+  <div className="section-heading org-events-list-heading"><div><div className="eyebrow">YOUR ORGANIZATION</div><h2>Published opportunities</h2></div><span className="status-pill">{opportunities.length} total</span></div>
+  <div className="org-owned-events">{opportunities.length?opportunities.map(opportunity=>{
+   const count=signups.filter(signup=>String(signup.opportunityID)===String(opportunity.opportunityID)).length;
+   return <article className="org-owned-event" key={opportunity.$id}><div className="org-owned-event-icon"><CalendarDays size={20}/></div><div className="org-owned-event-copy"><span className="eyebrow">{field(opportunity,'category','Community')} · {fmtDate(field(opportunity,'event_date'))}</span><h3>{field(opportunity,'title','Volunteer event')}</h3><p>{field(opportunity,'description')}</p><span>{field(opportunity,'city',opportunity.is_remote?'Remote':'Location TBD')} · {count} {count===1?'signup':'signups'}</span></div><span className="status-pill">{opportunity.is_remote?'Remote':'In person'}</span></article>;
+  }):<Empty icon={CalendarDays} title="No published events yet" text="Create an event above to invite volunteers to your organization."/>}</div>
+ </>;
+}
+function OrganizationVolunteerMatches({volunteers,accessError,organizationName}:{volunteers:Array<{item:Row;score:number;reason:'profile'|'activity'|'profile-activity'|'upcoming'}>;accessError:string;organizationName:string}){
+ return <><PageHeading eyebrow="VOLUNTEER DISCOVERY" title="Volunteer matches" subtitle={`People whose visible skills and interests may fit ${organizationName}'s opportunities.`}/>{accessError?<div className="error-box org-volunteer-access-error" role="alert">Volunteer profiles are not available under this organization's current Appwrite permissions. No private profiles are exposed. Grant this organization read access only to volunteer profiles intended to be discoverable. Details: {accessError}</div>:volunteers.length?<div className="org-volunteer-grid">{volunteers.map(({item,score})=><article className="org-volunteer-card" key={item.$id}><div className="org-volunteer-avatar">{field(item,'first_name','V').slice(0,1).toUpperCase()}</div><div className="eyebrow">POTENTIAL MATCH{score>0?' · PROFILE ALIGNMENT':''}</div><h2>{field(item,'first_name','Volunteer')} {field(item,'last_name')}</h2>{field(item,'career_cluster')&&<span className="status-pill">{field(item,'career_cluster')}</span>}<p>{field(item,'bio','This volunteer has not added a bio.')}</p><div><b>Skills & interests</b><span>{field(item,'skills',field(item,'interests','Not listed'))}</span></div>{[field(item,'city'),field(item,'state')].filter(Boolean).join(', ')&&<small>{[field(item,'city'),field(item,'state')].filter(Boolean).join(', ')}</small>}</article>)}</div>:<Empty icon={Users} title="No volunteer matches yet" text="Suitable volunteers appear here when their profiles are readable by your organization. Add skills and a mission to your organization profile to improve matches."/>}</>;
+}
 function RecommendationPanel({user,recommendations,bookmarks,signups,onSave,onSignup,onDetails,onClearHistory,onBrowse}:{user:MoxieUser;recommendations:Array<{item:Row;score:number;reason:'profile'|'activity'|'profile-activity'|'upcoming'}>;bookmarks:Row[];signups:Row[];onSave:(item:Row)=>void;onSignup:(item:Row)=>void;onDetails:(item:Row)=>void;onClearHistory:()=>void;onBrowse:()=>void}){
  const reasonLabel={profile:'Matches your profile',activity:'Based on your activity','profile-activity':'Profile + activity match',upcoming:'Upcoming opportunity'};
  return <><PageHeading eyebrow="GOOD THINGS ALIGN" title={user.role==='org'?'Recommendations':'Volunteer Match'} subtitle="Opportunities ranked by your profile and activity." action={<button type="button" className="outline-btn" onClick={onClearHistory}>Clear view history</button>}/><div className="opportunity-grid recommendation-grid">{recommendations.map(({item,reason})=><div key={item.$id}><span className="recommendation-reason">{reasonLabel[reason]}</span><OpportunityCard item={item} saved={bookmarks.some(bookmark=>String(bookmark.opportunityID)===String(item.opportunityID))} signedUp={signups.some(signup=>sameOpportunityId(signup.opportunityID,item.opportunityID))} onSave={()=>onSave(item)} onSignup={()=>onSignup(item)} onDetails={()=>onDetails(item)}/></div>)}</div>{!recommendations.length&&<Empty icon={Sparkles} title="No upcoming opportunities yet" text="New listings will appear here when organizations add them." action={onBrowse} actionLabel="Browse opportunities"/>}</>;

@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto';
 import { equalQuery, resolveOrganizationProfile } from '../server/moxie-organization.js';
 import {
   createActivationRow, hashActivationCode, newActivationCode,
@@ -57,13 +56,11 @@ async function createInviteRecord({ endpoint, databaseId, headers, organization,
   const code = newActivationCode();
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   await createActivationRow(endpoint, databaseId, ACTIVATION_TABLE, headers, {
-    activationID: randomInt(100000000, 999999999),
     email,
     name,
     orgID: organization.orgID,
     org_name: String(organization.org_name || 'A Moxie organization').slice(0, 150),
     code_hash: hashActivationCode(email, code),
-    created_at: new Date().toISOString(),
     expires_at: expiresAt
   });
   return {

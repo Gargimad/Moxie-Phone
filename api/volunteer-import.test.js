@@ -55,6 +55,9 @@ describe('organization volunteer import API', () => {
       orgID: 12,
       org_name: 'Moxie Helpers'
     });
+    expect(Object.keys(stored.data).sort()).toEqual([
+      'code_hash', 'email', 'expires_at', 'name', 'orgID', 'org_name'
+    ]);
     expect(stored.data.code_hash).toMatch(/^[a-f0-9]{64}$/);
     const [email] = JSON.parse(fetchMock.mock.calls[5][1].body);
     expect(email.to).toEqual(['jamie@example.org']);

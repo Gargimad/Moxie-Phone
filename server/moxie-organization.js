@@ -38,6 +38,8 @@ async function readRows(url, headers, label) {
 }
 
 export async function resolveOrganizationProfile({ endpoint, databaseId, headers, email }) {
+  console.log("Database ID: "+ databaseId)
+  console.log("Endpoint: "+ endpoint)
   const users = await readRows(
     rowsUrl(endpoint, databaseId, 'users', [`equal("email", ${JSON.stringify([email.trim().toLowerCase()])})`]),
     headers,

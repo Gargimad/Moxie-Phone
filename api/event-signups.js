@@ -1,3 +1,5 @@
+import { equalQuery } from '../server/moxie-organization.js';
+
 function sendJson(res, status, data) {
   return res.status(status).json(data);
 }
@@ -67,7 +69,7 @@ export default async function handler(req, res) {
   const usersUrl = new URL(rowUrl(endpoint, databaseId, 'users'));
   console.log("Database ID: "+ databaseId)
   console.log("Endpoint: "+ endpoint)
-  usersUrl.searchParams.append('queries[]', `equal("email", ${JSON.stringify([authUser.email.trim().toLowerCase()])})`);
+  usersUrl.searchParams.append('queries[]', equalQuery('email', [authUser.email.trim().toLowerCase()]));
   usersUrl.searchParams.append('limit', '1');
   
   let volunteer;
@@ -94,7 +96,7 @@ export default async function handler(req, res) {
   }
 
   const opportunitiesUrl = new URL(rowUrl(endpoint, databaseId, 'opportunities'));
-  opportunitiesUrl.searchParams.append('queries[]', `equal("opportunityID", [${JSON.stringify(opportunityID)}])`);
+  opportunitiesUrl.searchParams.append('queries[]', equalQuery('opportunityID', [opportunityID]));
   opportunitiesUrl.searchParams.append('limit', '1');
   try {
     const opportunities = await listRows(opportunitiesUrl, headers, 'Opportunity lookup failed');
@@ -104,8 +106,8 @@ export default async function handler(req, res) {
   }
 
   const existingSignupUrl = new URL(rowUrl(endpoint, databaseId, 'event_signups'));
-  existingSignupUrl.searchParams.append('queries[]', `equal("userID", [${JSON.stringify(volunteer.userID)}])`);
-  existingSignupUrl.searchParams.append('queries[]', `equal("opportunityID", [${JSON.stringify(opportunityID)}])`);
+  existingSignupUrl.searchParams.append('queries[]', equalQuery('userID', [volunteer.userID]));
+  existingSignupUrl.searchParams.append('queries[]', equalQuery('opportunityID', [opportunityID]));
   existingSignupUrl.searchParams.append('limit', '1');
   try {
     const existing = await listRows(existingSignupUrl, headers, 'Duplicate signup check failed');

@@ -1,3 +1,5 @@
+import { equalQuery } from '../server/moxie-organization.js';
+
 function sendJson(res, status, data) {
   return res.status(status).json(data);
 }
@@ -56,7 +58,7 @@ export default async function handler(req, res) {
     'Content-Type': 'application/json'
   };
   const usersUrl = new URL(rowUrl(endpoint, databaseId, 'users'));
-  usersUrl.searchParams.append('queries[]', `equal("email", ${JSON.stringify([authUser.email.trim().toLowerCase()])})`);
+  usersUrl.searchParams.append('queries[]', equalQuery('email', [authUser.email.trim().toLowerCase()]));
   usersUrl.searchParams.append('limit', '1');
 
   let moxieUser;
@@ -74,7 +76,7 @@ export default async function handler(req, res) {
   }
 
   const organizationUrl = new URL(rowUrl(endpoint, databaseId, 'organizations'));
-  organizationUrl.searchParams.append('queries[]', `equal("userID", [${JSON.stringify(moxieUser.userID)}])`);
+  organizationUrl.searchParams.append('queries[]', equalQuery('userID', [moxieUser.userID]));
   organizationUrl.searchParams.append('limit', '1');
 
   let organization;
@@ -92,7 +94,7 @@ export default async function handler(req, res) {
   }
 
   const membersUrl = new URL(rowUrl(endpoint, databaseId, 'org_members'));
-  membersUrl.searchParams.append('queries[]', `equal("orgID", [${JSON.stringify(organization.orgID)}])`);
+  membersUrl.searchParams.append('queries[]', equalQuery('orgID', [organization.orgID]));
   membersUrl.searchParams.append('limit', '300');
 
   let memberships;
@@ -112,7 +114,7 @@ export default async function handler(req, res) {
   if (!userIDs.length) return sendJson(res, 200, { members: [] });
 
   const profilesUrl = new URL(rowUrl(endpoint, databaseId, 'volunteer_profiles'));
-  profilesUrl.searchParams.append('queries[]', `equal("userID", ${JSON.stringify(userIDs)})`);
+  profilesUrl.searchParams.append('queries[]', equalQuery('userID', userIDs));
   profilesUrl.searchParams.append('limit', String(Math.min(userIDs.length, 300)));
 
   let profiles;

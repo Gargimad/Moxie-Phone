@@ -45,8 +45,16 @@ describe('organization volunteer names API', () => {
       members: [{ id: '1', name: 'Sam Rivera' }, { id: '2', name: 'Volunteer' }]
     });
     expect(JSON.stringify(response.body)).not.toContain('private@example.com');
-    expect(new URL(fetchMock.mock.calls[3][0].toString()).searchParams.get('queries[]')).toContain('equal("orgID", [52])');
-    expect(new URL(fetchMock.mock.calls[4][0].toString()).searchParams.get('queries[]')).toContain('equal("userID", [17,18])');
+    expect(JSON.parse(new URL(fetchMock.mock.calls[3][0].toString()).searchParams.get('queries[]'))).toEqual({
+      method: 'equal',
+      attribute: 'orgID',
+      values: [52]
+    });
+    expect(JSON.parse(new URL(fetchMock.mock.calls[4][0].toString()).searchParams.get('queries[]'))).toEqual({
+      method: 'equal',
+      attribute: 'userID',
+      values: [17, 18]
+    });
   });
 
   it('rejects volunteer accounts', async () => {

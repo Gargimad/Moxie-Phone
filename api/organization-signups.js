@@ -1,4 +1,4 @@
-import { resolveOrganizationProfile, sendOrganizationError } from '../server/moxie-organization.js';
+import { equalQuery, resolveOrganizationProfile, sendOrganizationError } from '../server/moxie-organization.js';
 
 function sendJson(res, status, data) {
   return res.status(status).json(data);
@@ -76,7 +76,7 @@ export default async function handler(req, res) {
   let opportunities;
   try {
     opportunities = await readRows(
-      rowUrl(endpoint, databaseId, 'opportunities', [`equal("orgID", [${JSON.stringify(resolved.organization.orgID)}])`]),
+      rowUrl(endpoint, databaseId, 'opportunities', [equalQuery('orgID', [resolved.organization.orgID])]),
       headers,
       'Organization opportunity lookup failed'
     );
@@ -92,7 +92,7 @@ export default async function handler(req, res) {
   let signups;
   try {
     signups = await readRows(
-      rowUrl(endpoint, databaseId, 'event_signups', [`equal("opportunityID", ${JSON.stringify(opportunityIDs)})`]),
+      rowUrl(endpoint, databaseId, 'event_signups', [equalQuery('opportunityID', opportunityIDs)]),
       headers,
       'Organization event signup lookup failed'
     );

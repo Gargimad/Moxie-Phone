@@ -57,7 +57,16 @@ describe('organization signup API', () => {
       status: 'registered'
     }]);
     expect(JSON.stringify(response.body)).not.toContain('userID');
-    expect(new URL(String(fetchMock.mock.calls[3][0])).searchParams.get('queries[]')).toBe('equal("orgID", [12])');
+    expect(JSON.parse(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('queries[]'))).toEqual({
+      method: 'equal',
+      attribute: 'email',
+      values: ['org@example.com']
+    });
+    expect(JSON.parse(new URL(String(fetchMock.mock.calls[3][0])).searchParams.get('queries[]'))).toEqual({
+      method: 'equal',
+      attribute: 'orgID',
+      values: [12]
+    });
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 

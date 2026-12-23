@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Client, TablesDB } from 'node-appwrite';
-import { allocateOrgID } from './main.js';
+import { allocateOrgID, ensureOwnerPermissions } from './main.js';
 
 describe('node-appwrite TablesDB integration', () => {
   it('constructs TablesDB with the configured Appwrite client', () => {
@@ -27,5 +27,25 @@ describe('organization ID allocation', () => {
 
     await expect(allocateOrgID(db, () => candidates.shift())).resolves.toBe(234567890);
     expect(db.listRows).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('existing Moxie row permissions', () => {
+  it('preserves existing permissions while granting the account owner access', async () => {
+    const db = { updateRow: vi.fn().mockResolvedValue({}) };
+
+    await ensureOwnerPermissions(db, 'volunteer_profiles', {
+      $id: 'profile-row',
+      $permissions: ['read("users")']
+    }, 'auth-user-id', true);
+
+    const update = db.updateRow.mock.calls[0][0];
+    expect(update.tableId).toBe('volunteer_profiles');
+    expect(update.data).toEqual({});
+    expect(update.permissions).toEqual(expect.arrayContaining([
+      'read("users")',
+      'read("user:auth-user-id")',
+      'update("user:auth-user-id")'
+    ]));
   });
 });

@@ -9,6 +9,7 @@ It is a responsive web app that can be installed from a supported mobile browser
 - Appwrite email/password sign-in and sign-out.
 - Volunteer and organization account creation through an Appwrite Function.
 - Lookup of migrated Moxie user records by email, preserving existing numeric `userID` values.
+- Organization CSV/XLSX volunteer imports with emailed one-time account activation codes.
 - Volunteer profile read/update, opportunity browsing, signup rows, bookmarks, notifications, announcements, and organization membership display.
 - TF-IDF opportunity recommendations personalized from profile skills/interests and recent opportunity activity.
 - A separate organization workspace with organization metrics, event publishing, and permission-scoped volunteer matching.
@@ -17,7 +18,7 @@ It is a responsive web app that can be installed from a supported mobile browser
 - PWA manifest, service worker, install prompt, and basic static-asset caching.
 - Notification list reads the existing `notifications` table and refreshes while the app is open. The service worker can display a standards-based push payload, but **phone lock-screen push is not fully configured by this ZIP alone**; it requires a trusted push sender/subscription setup. See Notifications below.
 
-Some desktop-only workflows are intentionally not represented as finished: QR check-in, exports, Google Calendar synchronization, imported-account activation, desktop OTP/MFA, and every one of the original 77 database methods. The PWA has placeholders where those workflows need careful porting.
+Some desktop-only workflows are intentionally not represented as finished: QR check-in, exports, Google Calendar synchronization, desktop OTP/MFA, and every one of the original 77 database methods. The PWA has placeholders where those workflows need careful porting.
 
 ## 1. Configure the Appwrite web platform
 
@@ -98,6 +99,21 @@ Organization announcements are published through the authenticated Vercel endpoi
 Organizations have a separate workspace: Dashboard, Events, Volunteers, Announcements, FAQ, Chat with Moxie, Community Help, and Organization Profile. The `organizations` table must include numeric `orgID` and `userID` attributes; index `orgID` so the bootstrap Function can allocate a unique ID when repairing a missing organization profile. Organization profiles use the existing `org_name`, `description`, `accepting_volunteers`, and `remote_friendly` attributes; ensure the organization has update permission for its own row. If an existing organization account has no profile row, saving its profile asks the bootstrap Appwrite Function to repair/create the row; that function must be deployed and executable by authenticated users. The Events page publishes opportunities through `api/opportunities.js`; the endpoint validates the Appwrite JWT and Moxie organization role, then writes the opportunity with authenticated-user read permission and author-only update/delete permissions. The `opportunities` table must support `opportunityID`, `orgID`, `title`, `description`, `category`, `city`, `state`, `event_date`, `is_remote`, and `created_at`. `event_date` is omitted when no date is provided and otherwise receives a `YYYY-MM-DD` value, so use a compatible string attribute. New records use the organization's numeric `orgID`.
 
 The `/api/opportunities`, `/api/announcements`, `/api/organization-volunteers`, `/api/event-signups`, and `/api/organization-signups` endpoints require a Vercel deployment or `vercel dev` for local testing; plain `vite` does not serve serverless APIs. Configure server-side `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, and `MOXIE_SERVER_API_KEY`. The key needs read access to `users`, `organizations`, `org_members`, `volunteer_profiles`, and `opportunities`, plus read/write access to `announcements` and `event_signups`. Add exact-match indexes to `users.email`, `organizations.userID`, `org_members.orgID`, `volunteer_profiles.userID`, `opportunities.opportunityID`, and `opportunities.orgID`; add an index on `event_signups.opportunityID` and the unique composite signup index described below. Missing indexes can make Appwrite return HTTP 400 during lookups.
+
+### Organization volunteer imports and account activation
+
+The organization **Volunteers** page accepts `.csv` and `.xlsx` rosters with an `Email` column and either a `Name` column or `First Name` plus `Last Name`. It previews valid rows, reports malformed/duplicate rows, and sends up to 250 invitations per upload (5 MB maximum). Each invite links to the Moxie activation screen and contains a 12-character, one-time code that expires after seven days. The volunteer verifies the emailed code, chooses a password, and is signed in after their Moxie volunteer profile is ready. Activation also adds them to the inviting organization's `org_members` roster. Imports use the existing Moxie volunteer row/profile when the email already exists, preserving its numeric `userID`.
+
+The import/activation APIs require a Vercel deployment or `vercel dev`; plain Vite does not run them. Configure these **server-only** Vercel environment variables:
+
+- `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, and `MOXIE_DATABASE_ID` (usually `moxie`).
+- `MOXIE_SERVER_API_KEY` with read access to `organizations`, read/update access to `users`, read/create access to `org_members`, and read/create/update access to `volunteer_activation_codes`.
+- `RESEND_API_KEY` and `MOXIE_INVITE_FROM`. Verify the sender address/domain with Resend before sending invitations.
+- `MOXIE_APP_URL`, the public HTTPS origin of the deployed Moxie app (for example `https://moxie.example`). Local development may use `http://localhost`.
+
+Create a `volunteer_activation_codes` table with row security enabled and no client-facing permissions. Add these attributes: `activationID` (integer), `email` (string, 254), `name` (string, 150), `orgID` (integer), `org_name` (string, 150), `code_hash` (string, 64), `created_at` (date/time), and `expires_at` (date/time). Add an optional `used_at` (date/time) attribute and an exact-match index on `code_hash`. The server stores only a SHA-256 hash of each code; the raw code is emailed and is never returned to the organization or written to the database. The server key must also be allowed to create `org_members` rows. Index `org_members.userID` and create a unique composite index on `org_members.userID` plus `orgID` to prevent duplicate memberships during simultaneous activations. Do not put the Resend key or Appwrite server key in `.env`, frontend code, or a `VITE_` variable.
+
+The bootstrap Function grants an existing migrated user's `users` row read access and their volunteer profile read/update access when they first activate. It preserves any row permissions already configured. Confirm that the Function API key can update row permissions on `users` and `volunteer_profiles`. After successful activation, the server also marks the Moxie user row's `email_verified` attribute as `1`. Treat roster emails as personal data and import them only with the organization's authority to contact those volunteers.
 
 The Volunteers page uses `/api/organization-volunteers` to show the names of people who joined the signed-in organization. The endpoint verifies the organization's role, restricts profile lookups to that organization's `org_members` rows, and returns names only. Keep the server API key off the client and do not grant organizations broad client-side read access to volunteer profiles.
 

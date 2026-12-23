@@ -3,10 +3,12 @@ import {
   Activity, ArrowLeft, ArrowRight, Bell, Bookmark, CalendarDays, Check, ChevronDown,
   CircleHelp, Compass, HeartHandshake, Home, LogOut, Menu, Moon, Plus, Search,
   Settings, ShieldCheck, Sparkles, Sun, Users, X, Building2, MapPin, Clock3,
-  ExternalLink, RefreshCw, Mail, UserRound, BriefcaseBusiness, CheckCircle2, MessageCircle
+  ExternalLink, RefreshCw, Mail, UserRound, BriefcaseBusiness, CheckCircle2, MessageCircle,
+  FileSpreadsheet, Upload, Download
 } from 'lucide-react';
 import { account, configReady, currentUserPermissions, databaseId, findUserByEmail, ID, getMyBookmarks, getMyNotifications, getMySignups, getOpportunities, getProfile, listRows, Query, TABLE, tables, type MoxieUser, type Row } from './lib/appwrite';
 import { ensureOrganizationProfile, signIn, signOut, signUp } from './lib/auth';
+import { readVolunteerImport, volunteerCsvTemplate, type ParsedVolunteerImport } from './lib/volunteer-import';
 import { filterOpportunities, type OpportunityAttendanceFilter, type OpportunityGeoPoint } from './lib/opportunity-filters';
 import {
   appendRecommendationSignal, clearRecommendationHistory, clearVolunteerQuiz, loadRecommendationHistory,
@@ -146,9 +148,99 @@ function GroupSignupDialog({opportunity,busy,error,onClose,onSubmit}:{opportunit
  </div>;
 }
 function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;notify:(s:string)=>void;initialError:string}){
- const [mode,setMode]=useState<'login'|'register'>('login');const [role,setRole]=useState<'volunteer'|'org'>('volunteer');const [name,setName]=useState('');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');
- const submit=async(e:React.FormEvent)=>{e.preventDefault();setError('');setBusy(true);try{const result=mode==='login'?await signIn(email,password):await signUp({name,email,password,role});if(mode==='register'&&result.user.role!==role){await signOut();throw new Error(`This account is registered as ${result.user.role==='org'?'an organization':'a volunteer'}. Choose the matching account type.`)}await onLogin(result.user);notify(mode==='login'?'Signed in successfully.':'Your Moxie account is ready.');}catch(err:any){setError(err?.message||'Something went wrong. Please try again.')}finally{setBusy(false)}};
- return <div className="auth-layout"><div className="auth-visual"><div className="auth-visual-inner"><img src="/moxie-logo.png"/><div className="eyebrow">MAKE YOUR TIME MATTER</div><h1>Find your place<br/>to <i>make a difference.</i></h1><p>Discover opportunities, connect with organizations, and see the impact of every hour you give.</p><div className="auth-stat-row"><div><b>Discover</b><span>Meaningful causes</span></div><div><b>Connect</b><span>With your community</span></div><div><b>Grow</b><span>Your impact</span></div></div></div></div><div className="auth-panel"><div className="auth-card"><div className="mobile-brand"><img src="/moxie-logo.png"/></div><div className="eyebrow">WELCOME {mode==='login'?'BACK':'TO MOXIE'}</div><h2>{mode==='login'?'Welcome Back':'Create your account'}</h2><p className="muted">{mode==='login'?'Log in to continue your volunteer journey.':'A little moxie goes a long way.'}</p>{initialError&&<div className="error-box">{initialError}</div>}{mode==='register'&&<div className="role-switch"><button className={role==='volunteer'?'selected':''} onClick={()=>setRole('volunteer')} type="button">Volunteer</button><button className={role==='org'?'selected':''} onClick={()=>setRole('org')} type="button">Organization</button></div>}<form onSubmit={submit}>{mode==='register'&&<label>Your name<input value={name} onChange={e=>setName(e.target.value)} placeholder={role==='org'?'Organization contact name':'First and last name'} required/></label>}<label>Email address<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label><label>Password<input type="password" autoComplete={mode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} minLength={mode==='register'?8:undefined} placeholder={mode==='register'?'At least 8 characters':'Your password'} required/></label>{error&&<div className="error-box">{error}</div>}<button className="primary-btn full" disabled={busy}>{busy?'Please wait…':mode==='login'?'Log In':'Create Account'}</button></form><div className="auth-switch">{mode==='login'?"Don't have an account?":"Already have an account?"} <button onClick={()=>{setMode(mode==='login'?'register':'login');setError('')}}>{mode==='login'?'Sign up':'Log in'}</button></div><div className="auth-foot"><ShieldCheck size={14}/> Secure sign-in powered by Appwrite</div></div></div></div>
+ const [mode,setMode]=useState<'login'|'register'|'activate'>(()=>new URLSearchParams(window.location.search).has('activate')?'activate':'login');
+ const [role,setRole]=useState<'volunteer'|'org'>('volunteer');
+ const [name,setName]=useState('');
+ const [email,setEmail]=useState('');
+ const [password,setPassword]=useState('');
+ const [code,setCode]=useState('');
+ const [verified,setVerified]=useState<{name:string;email:string;organizationName:string}|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [verifying,setVerifying]=useState(false);
+ const [error,setError]=useState('');
+ const changeMode=(next:'login'|'register'|'activate')=>{setMode(next);setError('');setVerified(null)};
+ const submit=async(event:React.FormEvent)=>{
+  event.preventDefault();setError('');setBusy(true);
+  try{
+   const result=mode==='login'?await signIn(email,password):await signUp({name,email,password,role});
+   if(mode==='register'&&result.user.role!==role){
+    await signOut();
+    throw new Error(`This account is registered as ${result.user.role==='org'?'an organization':'a volunteer'}. Choose the matching account type.`);
+   }
+   await onLogin(result.user);
+   notify(mode==='login'?'Signed in successfully.':'Your Moxie account is ready.');
+  }catch(err){
+   setError(err instanceof Error?err.message:'Something went wrong. Please try again.');
+  }finally{setBusy(false)}
+ };
+ const verifyCode=async()=>{
+  setError('');setVerified(null);setVerifying(true);
+  try{
+   const response=await fetch('/api/volunteer-activation',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'verify',email,code})
+   });
+   const text=await response.text();
+   type VerificationResponse={verified?:boolean;email?:string;name?:string;organizationName?:string;error?:string};
+   let result:VerificationResponse|null=null;
+   try{result=text?JSON.parse(text) as VerificationResponse:null}catch{result=null}
+   if(!result&&response.status===404)throw new Error('The activation service is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
+   if(!result)throw new Error(`Activation service returned an invalid response (HTTP ${response.status}).`);
+   if(!response.ok||!result.verified)throw new Error(result.error||'Could not verify this activation code.');
+   setEmail(result.email||email.trim().toLowerCase());
+   setName(result.name||'');
+   setVerified({name:result.name||'',email:result.email||email.trim().toLowerCase(),organizationName:result.organizationName||'your organization'});
+  }catch(err){
+   setError(err instanceof Error?err.message:'Could not verify this activation code.');
+  }finally{setVerifying(false)}
+ };
+ const activate=async(event:React.FormEvent)=>{
+  event.preventDefault();setError('');
+  if(!verified){setError('Verify your invitation code before activating your account.');return}
+  setBusy(true);
+  try{
+   const result=await signUp({name:verified.name,email:verified.email,password,role:'volunteer'});
+   if(result.user.role!=='volunteer'){
+    await signOut();
+    throw new Error('This email is linked to an organization account. Contact the organization that invited you.');
+   }
+   const {jwt}=await account.createJWT();
+   const response=await fetch('/api/volunteer-activation',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:`Bearer ${jwt}`},
+    body:JSON.stringify({action:'complete',email:verified.email,code})
+   });
+   const text=await response.text();
+   type CompletionResponse={activated?:boolean;error?:string};
+   let completion:CompletionResponse|null=null;
+   try{completion=text?JSON.parse(text) as CompletionResponse:null}catch{completion=null}
+   if(!completion&&response.status===404)throw new Error('The activation service is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
+   if(!completion)throw new Error(`Activation service returned an invalid response (HTTP ${response.status}).`);
+   if(!response.ok||!completion.activated)throw new Error(completion.error||'Your account was created, but the invitation could not be completed. Sign in with the same email and password to retry.');
+   await onLogin(result.user);
+   notify('Your volunteer account is activated. Welcome to Moxie!');
+  }catch(err){
+   setError(err instanceof Error?err.message:'Could not activate this account.');
+  }finally{setBusy(false)}
+ };
+ return <div className="auth-layout"><div className="auth-visual"><div className="auth-visual-inner"><img src="/moxie-logo.png"/><div className="eyebrow">MAKE YOUR TIME MATTER</div><h1>Find your place<br/>to <i>make a difference.</i></h1><p>Discover opportunities, connect with organizations, and see the impact of every hour you give.</p><div className="auth-stat-row"><div><b>Discover</b><span>Meaningful causes</span></div><div><b>Connect</b><span>With your community</span></div><div><b>Grow</b><span>Your impact</span></div></div></div></div><div className="auth-panel"><div className="auth-card"><div className="mobile-brand"><img src="/moxie-logo.png"/></div><div className="eyebrow">{mode==='activate'?'VOLUNTEER INVITATION':`WELCOME ${mode==='login'?'BACK':'TO MOXIE'}`}</div><h2>{mode==='login'?'Welcome Back':mode==='register'?'Create your account':'Activate your account'}</h2><p className="muted">{mode==='login'?'Log in to continue your volunteer journey.':mode==='register'?'A little moxie goes a long way.':'Enter the email and one-time code from your organization.'}</p>{initialError&&mode!=='activate'&&<div className="error-box">{initialError}</div>}
+ {mode==='register'&&<div className="role-switch"><button className={role==='volunteer'?'selected':''} onClick={()=>setRole('volunteer')} type="button">Volunteer</button><button className={role==='org'?'selected':''} onClick={()=>setRole('org')} type="button">Organization</button></div>}
+ {mode==='activate'?<form onSubmit={activate}>
+  <label>Email address<input type="email" autoComplete="email" value={email} onChange={event=>{setEmail(event.target.value);setVerified(null)}} placeholder="you@example.com" required/></label>
+  <label>Invitation code<input autoComplete="one-time-code" value={code} onChange={event=>{setCode(event.target.value.toUpperCase());setVerified(null)}} maxLength={12} placeholder="12-character code" required/></label>
+  <button type="button" className="outline-btn full" onClick={()=>void verifyCode()} disabled={verifying||busy}>{verifying?'Checking code…':'Verify invitation code'}</button>
+  {verified&&<><div className="org-form-success" role="status">Invitation verified for <strong>{verified.name}</strong>, invited by {verified.organizationName}.</div><label>Create password<input type="password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} minLength={8} placeholder="At least 8 characters" required/></label></>}
+  {error&&<div className="error-box" role="alert">{error}</div>}
+  <button className="primary-btn full" disabled={busy||!verified||verifying}>{busy?'Activating…':'Activate and log in'}</button>
+ </form>:<form onSubmit={submit}>
+  {mode==='register'&&<label>Your name<input value={name} onChange={event=>setName(event.target.value)} placeholder={role==='org'?'Organization contact name':'First and last name'} required/></label>}
+  <label>Email address<input type="email" autoComplete="email" value={email} onChange={event=>setEmail(event.target.value)} placeholder="you@example.com" required/></label>
+  <label>Password<input type="password" autoComplete={mode==='login'?'current-password':'new-password'} value={password} onChange={event=>setPassword(event.target.value)} minLength={mode==='register'?8:undefined} placeholder={mode==='register'?'At least 8 characters':'Your password'} required/></label>
+  {error&&<div className="error-box" role="alert">{error}</div>}
+  <button className="primary-btn full" disabled={busy}>{busy?'Please wait…':mode==='login'?'Log In':'Create Account'}</button>
+ </form>}
+ <div className="auth-switch">{mode==='login'?"Don't have an account?":mode==='activate'?'Already activated?':'Already have an account?'} <button type="button" onClick={()=>changeMode(mode==='login'?'register':'login')}>{mode==='login'?'Sign up':'Log in'}</button>{mode!=='activate'&&<><span> · </span><button type="button" onClick={()=>changeMode('activate')}>Activate account</button></>}</div>
+ <div className="auth-foot"><ShieldCheck size={14}/> Secure sign-in powered by Appwrite</div></div></div></div>
 }
 function NotificationDot({user}:{user:MoxieUser}){const [count,setCount]=useState(0);useEffect(()=>{let live=true;const load=async()=>{try{const rows=await getMyNotifications(user.userID);if(live)setCount(rows.filter(r=>!r.read_at).length)}catch{}};load();const id=window.setInterval(load,45000);return()=>{live=false;window.clearInterval(id)}},[user.userID]);return count>0?<span className="nav-count">{count>9?'9+':count}</span>:null}
 function PageContent({page,user,profile,setProfile,notify,setPage,onRequestSignup,signupRevision}:{page:Page;user:MoxieUser;profile:Row|null;setProfile:(p:Row|null)=>void;notify:(s:string)=>void;setPage:(p:Page)=>void;onRequestSignup:(opportunity:Row)=>void;signupRevision:number}){
@@ -379,7 +471,7 @@ function PageContent({page,user,profile,setProfile,notify,setPage,onRequestSignu
   :<OrganizationVolunteerMatches user={user} volunteers={suitableVolunteers} accessError={volunteerAccessError} organizationName={field(profile,'org_name','your organization')}/>;
  if(page==='community-help')return <CommunityHelp user={user}/>;
  if(page==='announcements')return <Announcements user={user} notify={notify}/>;
- if(page==='volunteers'&&user.role==='org')return <OrganizationVolunteerMatches user={user} volunteers={suitableVolunteers} accessError={volunteerAccessError} organizationName={field(profile,'org_name','your organization')}/>;
+ if(page==='volunteers'&&user.role==='org')return <><VolunteerImportPanel user={user}/><OrganizationVolunteerMatches user={user} volunteers={suitableVolunteers} accessError={volunteerAccessError} organizationName={field(profile,'org_name','your organization')}/></>;
  if(page==='volunteers'||page==='reports')return <><PageHeading eyebrow="ORGANIZATION TOOLS" title={page==='volunteers'?'Volunteers':'Reports'} subtitle="Organization management tools for your Moxie workspace."/><Empty icon={page==='volunteers'?Users:Activity} title="This workspace is being connected" text="The desktop app has more detailed volunteer-management and reporting workflows. These are being ported to the PWA after the core data and permissions are verified."/></>;
  if(page==='help')return <MoxieChat user={user}/>;
  if(page==='faq')return <><PageHeading eyebrow="HERE TO HELP" title="Frequently Asked Questions" subtitle="A few quick answers to help you get moving."/><div className="faq-list"><details open><summary>How do I find volunteer opportunities?</summary><p>Open Browse Events to search the opportunities currently listed in Moxie. You can save an opportunity or sign up from its card.</p></details><details><summary>How do notifications work?</summary><p>Moxie notifications are stored in your account and appear in the Notifications page. This PWA refreshes them while the app is open. Background phone push requires the separate push-delivery setup described in SETUP.md.</p></details><details><summary>Can I use the same account on desktop and phone?</summary><p>Yes. The desktop and PWA versions are designed to use the same Appwrite Auth account and Moxie database.</p></details><details><summary>How do I install Moxie?</summary><p>Open the deployed HTTPS site in your phone browser and choose Add to Home Screen or Install.</p></details></div></>;
@@ -494,6 +586,61 @@ function OrganizationVolunteerMatches({user,volunteers,accessError,organizationN
   return ()=>{active=false};
  },[user.userID]);
  return <><PageHeading eyebrow="VOLUNTEER DISCOVERY" title="Volunteer matches" subtitle={`People whose visible skills and interests may fit ${organizationName}'s opportunities.`}/><section className="org-members-panel"><div className="section-heading"><div><div className="eyebrow">YOUR COMMUNITY</div><h2>Volunteers who joined</h2></div><span className="status-pill">{members.length}</span></div>{membersError?<div className="error-box" role="alert">{membersError}</div>:membersLoading?<p className="muted">Loading joined volunteers…</p>:members.length?<div className="org-members-list">{members.map(member=><div className="org-member-chip" key={member.id}><span className="org-volunteer-avatar">{member.name.slice(0,1).toUpperCase()}</span><strong>{member.name}</strong></div>)}</div>:<p className="muted">Volunteers who join your organization will appear here by name.</p>}</section>{accessError?<div className="error-box org-volunteer-access-error" role="alert">Volunteer profiles are not available under this organization's current Appwrite permissions. No private profiles are exposed. Grant this organization read access only to volunteer profiles intended to be discoverable. Details: {accessError}</div>:volunteers.length?<div className="org-volunteer-grid">{volunteers.map(({item,score})=><article className="org-volunteer-card" key={item.$id}><div className="org-volunteer-avatar">{field(item,'first_name','V').slice(0,1).toUpperCase()}</div><div className="eyebrow">POTENTIAL MATCH{score>0?' · PROFILE ALIGNMENT':''}</div><h2>{field(item,'first_name','Volunteer')} {field(item,'last_name')}</h2>{field(item,'career_cluster')&&<span className="status-pill">{field(item,'career_cluster')}</span>}<p>{field(item,'bio','This volunteer has not added a bio.')}</p><div><b>Skills & interests</b><span>{field(item,'skills',field(item,'interests','Not listed'))}</span></div>{[field(item,'city'),field(item,'state')].filter(Boolean).join(', ')&&<small>{[field(item,'city'),field(item,'state')].filter(Boolean).join(', ')}</small>}</article>)}</div>:<Empty icon={Users} title="No volunteer matches yet" text="Suitable volunteers appear here when their profiles are readable by your organization. Add skills to volunteer profiles and describe your opportunities to improve matches."/>}</>;
+}
+function VolunteerImportPanel({user}:{user:MoxieUser}){
+ const [parsed,setParsed]=useState<ParsedVolunteerImport|null>(null);
+ const [fileName,setFileName]=useState('');
+ const [reading,setReading]=useState(false);
+ const [uploading,setUploading]=useState(false);
+ const [error,setError]=useState('');
+ const [result,setResult]=useState<{sentCount:number;failed:Array<{row:number;email:string;error:string}>}|null>(null);
+ const selectFile=async(event:React.ChangeEvent<HTMLInputElement>)=>{
+  const file=event.target.files?.[0];
+  if(!file)return;
+  setError('');setResult(null);setParsed(null);setFileName(file.name);setReading(true);
+  try{setParsed(await readVolunteerImport(file))}
+  catch(readError){setError(readError instanceof Error?readError.message:'Could not read this roster file.')}
+  finally{setReading(false);event.target.value=''}
+ };
+ const downloadTemplate=()=>{
+  const url=URL.createObjectURL(new Blob([volunteerCsvTemplate()],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='moxie-volunteer-template.csv';link.click();
+  URL.revokeObjectURL(url);
+ };
+ const upload=async()=>{
+  if(!parsed?.volunteers.length)return;
+  setError('');setResult(null);setUploading(true);
+  try{
+   const {jwt}=await account.createJWT();
+   const response=await fetch('/api/volunteer-import',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:`Bearer ${jwt}`},
+    body:JSON.stringify({volunteers:parsed.volunteers})
+   });
+   const text=await response.text();
+   type ImportResponse={sentCount?:number;failed?:Array<{row:number;email:string;error:string}>;error?:string};
+   let body:ImportResponse|null=null;
+   try{body=text?JSON.parse(text) as ImportResponse:null}catch{body=null}
+   if(!body&&response.status===404)throw new Error('The /api/volunteer-import endpoint is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
+   if(!body)throw new Error(`Volunteer import returned an invalid response (HTTP ${response.status}).`);
+   if(!response.ok)throw new Error(body.error||'Could not import this volunteer roster.');
+   setResult({sentCount:body.sentCount||0,failed:body.failed||[]});
+  }catch(uploadError){
+   setError(uploadError instanceof Error?uploadError.message:'Could not import this volunteer roster.');
+  }finally{setUploading(false)}
+ };
+ return <section className="org-import-panel">
+  <div className="org-import-heading"><div className="org-import-icon"><FileSpreadsheet size={20}/></div><div><div className="eyebrow">BULK VOLUNTEER ONBOARDING</div><h2>Import volunteer roster</h2><p>Upload a CSV or Excel file. Each volunteer receives a secure one-time activation code by email.</p></div></div>
+  <div className="org-import-actions"><label className="outline-btn org-import-file"><Upload size={15}/>{reading?'Reading file…':'Choose CSV or XLSX'}<input type="file" accept=".csv,.xlsx" onChange={event=>void selectFile(event)} disabled={reading||uploading}/></label><button type="button" className="text-btn" onClick={downloadTemplate}><Download size={15}/> Download template</button></div>
+  <p className="org-import-hint">Required columns: <strong>Name</strong> and <strong>Email</strong> (or <strong>First Name</strong>, <strong>Last Name</strong>, and <strong>Email</strong>). Up to 250 volunteers per file; files must be under 5 MB.</p>
+  {fileName&&<p className="org-import-filename">{fileName}</p>}
+  {parsed&&<div className="org-import-summary" role="status">{parsed.volunteers.length} valid volunteer{parsed.volunteers.length===1?'':'s'} ready to invite.</div>}
+  {parsed?.issues.map((issue,index)=><div className="org-import-issue" key={`${issue.row}-${index}`}>{issue.row?`Row ${issue.row}: `:''}{issue.message}</div>)}
+  {error&&<div className="error-box" role="alert">{error}</div>}
+  {result&&<div className="org-import-result" role="status"><strong>{result.sentCount} invitation{result.sentCount===1?'':'s'} sent.</strong>{result.failed.length>0&&<div>{result.failed.map((item,index)=><p key={`${item.row}-${index}`}>Row {item.row}{item.email?` (${item.email})`:''}: {item.error}</p>)}</div>}</div>}
+  <button type="button" className="primary-btn org-import-submit" onClick={()=>void upload()} disabled={uploading||reading||!parsed?.volunteers.length}>{uploading?'Sending invitations…':`Send ${parsed?.volunteers.length||0} invitation${parsed?.volunteers.length===1?'':'s'}`}</button>
+ </section>;
 }
 function RecommendationPanel({user,recommendations,bookmarks,signups,onSave,onSignup,onDetails,onClearHistory,onBrowse}:{user:MoxieUser;recommendations:Array<{item:Row;score:number;reason:'profile'|'activity'|'profile-activity'|'upcoming'}>;bookmarks:Row[];signups:Row[];onSave:(item:Row)=>void;onSignup:(item:Row)=>void;onDetails:(item:Row)=>void;onClearHistory:()=>void;onBrowse:()=>void}){
  const reasonLabel={profile:'Matches your profile',activity:'Based on your activity','profile-activity':'Profile + activity match',upcoming:'Upcoming opportunity'};

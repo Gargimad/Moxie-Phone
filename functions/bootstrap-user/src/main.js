@@ -15,6 +15,20 @@ async function findOne(db, tableId, field, value) {
   return result.rows?.[0] || null;
 }
 
+export async function ensureOwnerPermissions(db, tableId, row, callerId, canUpdate) {
+  const permissions = new Set(Array.isArray(row.$permissions) ? row.$permissions : []);
+  permissions.add(Permission.read(Role.user(callerId)));
+  if (canUpdate) permissions.add(Permission.update(Role.user(callerId)));
+  if (permissions.size === (row.$permissions || []).length) return;
+  await db.updateRow({
+    databaseId: DATABASE_ID,
+    tableId,
+    rowId: row.$id,
+    data: {},
+    permissions: [...permissions]
+  });
+}
+
 export async function allocateOrgID(db, nextCandidate = () => randomInt(100000000, 999999999)) {
   for (let attempt = 0; attempt < 20; attempt++) {
     const candidate = nextCandidate();
@@ -91,9 +105,11 @@ export default async ({ req, res, log, error }) => {
     if (user.role !== role) {
       return res.json({ ok: false, message: 'This email is already linked to a Moxie account with a different role. Sign in instead.' }, 409);
     }
+    await ensureOwnerPermissions(db, USERS, user, callerId, false);
 
     const profileTable = role === 'volunteer' ? PROFILES : ORGS;
     const profile = await findOne(db, profileTable, 'userID', userID);
+    if (profile) await ensureOwnerPermissions(db, profileTable, profile, callerId, true);
     if (!profile) {
       if (role === 'volunteer') {
         const parts = String(name).trim().split(/\s+/);

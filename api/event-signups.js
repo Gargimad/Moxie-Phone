@@ -65,9 +65,11 @@ export default async function handler(req, res) {
     'Content-Type': 'application/json'
   };
   const usersUrl = new URL(rowUrl(endpoint, databaseId, 'users'));
+  console.log("Database ID: "+ databaseId)
+  console.log("Endpoint: "+ endpoint)
   usersUrl.searchParams.append('queries[]', `equal("email", ${JSON.stringify([authUser.email.trim().toLowerCase()])})`);
   usersUrl.searchParams.append('limit', '1');
-
+  
   let volunteer;
   try {
     volunteer = (await listRows(usersUrl, headers, 'Moxie account lookup failed'))[0];

@@ -1,3 +1,5 @@
+import { resolveOrganizationProfile, sendOrganizationError } from '../server/moxie-organization.js';
+
 function sendJson(res, status, data) {
   return res.status(status).json(data);
 }
@@ -54,24 +56,16 @@ export default async function handler(req, res) {
     'X-Appwrite-Key': apiKey,
     'Content-Type': 'application/json'
   };
-  const usersUrl = new URL(rowUrl(endpoint, databaseId, 'users'));
-  usersUrl.searchParams.append('queries[]', `equal("email", ${JSON.stringify([authUser.email.trim().toLowerCase()])})`);
-  usersUrl.searchParams.append('limit', '1');
-  let moxieUser;
+  let organization;
   try {
-    const response = await fetch(usersUrl, { headers });
-    if (!response.ok) {
-      return sendJson(res, 503, { error: `Could not verify the Moxie organization profile. ${await appwriteFailure(response)}` });
-    }
-    moxieUser = (await response.json()).rows?.[0];
-  } catch {
-    return sendJson(res, 503, { error: 'Could not verify the Moxie organization profile.' });
-  }
-  if (!moxieUser || moxieUser.role !== 'org') {
-    return sendJson(res, 403, { error: 'Only organization accounts can create volunteer events.' });
-  }
-  if (!Number.isSafeInteger(moxieUser.userID)) {
-    return sendJson(res, 403, { error: 'Your Moxie organization record has no valid numeric userID. Contact support to repair it.' });
+    ({ organization } = await resolveOrganizationProfile({
+      endpoint,
+      databaseId,
+      headers,
+      email: authUser.email
+    }));
+  } catch (error) {
+    return sendOrganizationError(res, error, 'Could not resolve the organization profile.');
   }
 
   const body = typeof req.body === 'string' ? (() => {
@@ -95,21 +89,6 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { error: 'Enter a title, description, and category. Check the field lengths and event date.' });
   }
 
-  let organizationId = moxieUser.userID;
-  try {
-    const orgUrl = new URL(rowUrl(endpoint, databaseId, 'organizations'));
-    orgUrl.searchParams.append('queries[]', `equal("userID", [${JSON.stringify(moxieUser.userID)}])`);
-    orgUrl.searchParams.append('limit', '1');
-    const response = await fetch(orgUrl, { headers });
-    if (!response.ok) {
-      return sendJson(res, 503, { error: `Could not read the organization profile. ${await appwriteFailure(response)}` });
-    }
-    const organization = (await response.json()).rows?.[0];
-    if (organization?.orgID != null) organizationId = organization.orgID;
-  } catch {
-    return sendJson(res, 503, { error: 'Could not read the organization profile. Check the server Appwrite connection and API-key permissions.' });
-  }
-
   try {
     const response = await fetch(rowUrl(endpoint, databaseId, 'opportunities'), {
       method: 'POST',
@@ -118,7 +97,7 @@ export default async function handler(req, res) {
         rowId: 'unique()',
         data: {
           opportunityID: Date.now(),
-          orgID: organizationId,
+          orgID: organization.orgID,
           title,
           description,
           category,

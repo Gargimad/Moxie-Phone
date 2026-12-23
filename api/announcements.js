@@ -1,3 +1,5 @@
+import { resolveOrganizationProfile, sendOrganizationError } from '../server/moxie-organization.js';
+
 function sendJson(res, status, data) {
   return res.status(status).json(data);
 }
@@ -52,25 +54,16 @@ export default async function handler(req, res) {
   }
 
   const headers = appwriteHeaders(projectId, apiKey);
-  const usersUrl = new URL(`${endpoint}/tablesdb/${encodeURIComponent(databaseId)}/tables/users/rows`);
-  usersUrl.searchParams.append('queries[]', `equal("email", ${JSON.stringify([authUser.email.trim().toLowerCase()])})`);
-  usersUrl.searchParams.append('limit', '1');
-
-  let moxieUser;
+  let organization;
   try {
-    const response = await fetch(usersUrl, { headers });
-    if (!response.ok) {
-      console.error(`Announcement author lookup failed with status ${response.status}.`);
-      return sendJson(res, 503, { error: 'Could not verify your Moxie organization account.' });
-    }
-    const result = await response.json();
-    moxieUser = result.rows?.[0];
-  } catch {
-    return sendJson(res, 503, { error: 'Could not verify your Moxie organization account.' });
-  }
-
-  if (!moxieUser || moxieUser.role !== 'org') {
-    return sendJson(res, 403, { error: 'Only organization accounts can publish announcements.' });
+    ({ organization } = await resolveOrganizationProfile({
+      endpoint,
+      databaseId,
+      headers,
+      email: authUser.email
+    }));
+  } catch (error) {
+    return sendOrganizationError(res, error, 'Could not resolve the organization profile.');
   }
 
   try {
@@ -81,6 +74,7 @@ export default async function handler(req, res) {
         rowId: 'unique()',
         data: {
           announcementID: Date.now(),
+          orgID: organization.orgID,
           title,
           body: content,
           created_at: new Date().toISOString()
@@ -93,8 +87,16 @@ export default async function handler(req, res) {
       })
     });
     if (!response.ok) {
-      console.error(`Announcement create failed with status ${response.status}.`);
-      return sendJson(res, 503, { error: 'Could not publish the announcement. Check the announcements table schema and server permissions.' });
+      let detail = '';
+      try {
+        const result = await response.json();
+        if (typeof result?.message === 'string') detail = result.message.trim().slice(0, 240);
+      } catch {
+        // Keep the HTTP status when Appwrite returns a non-JSON error.
+      }
+      return sendJson(res, 503, {
+        error: `Could not publish the announcement. Appwrite returned HTTP ${response.status}${detail ? `: ${detail}` : ''}. Check the announcements schema and API-key permissions.`
+      });
     }
     const announcement = await response.json();
     return sendJson(res, 201, { announcement });

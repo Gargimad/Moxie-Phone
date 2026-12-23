@@ -186,6 +186,88 @@
   font-size: 12px;
 }
 
+.group-signup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(25, 15, 30, .58);
+}
+
+.group-signup-dialog {
+  position: relative;
+  width: min(100%, 520px);
+  max-height: min(90vh, 760px);
+  overflow: auto;
+  padding: 28px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  box-shadow: var(--shadow);
+}
+
+.group-signup-dialog h2 {
+  max-width: calc(100% - 24px);
+  margin: 8px 0;
+  font-family: LuxuriousRoman, Georgia, serif;
+  font-size: 27px;
+  font-weight: 400;
+}
+
+.group-signup-dialog > .muted {
+  margin: 0 0 20px;
+}
+
+.group-signup-dialog form {
+  display: grid;
+  gap: 16px;
+}
+
+.group-signup-dialog label {
+  display: grid;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.group-signup-dialog input,
+.group-signup-dialog textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 11px 12px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.group-signup-dialog textarea {
+  resize: vertical;
+}
+
+.group-signup-close {
+  position: absolute;
+  top: 16px;
+  right: 15px;
+}
+
+.group-signup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .group-signup-dialog {
+    padding: 22px 18px;
+  }
+}
+
 .org-event-form input:focus,
 .org-event-form textarea:focus {
   outline: 2px solid color-mix(in srgb, var(--plum2) 45%, transparent);
@@ -261,6 +343,31 @@
 .org-owned-event-copy > span:last-child {
   color: var(--muted);
   font-size: 10px;
+}
+
+.org-event-signups {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.org-event-signups > strong {
+  font-size: 11px;
+}
+
+.org-event-signup {
+  display: grid;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--paper);
+  font-size: 11px;
+}
+
+.org-event-signup small {
+  color: var(--muted);
+  line-height: 1.5;
+  white-space: pre-wrap;
 }
 
 .org-volunteer-grid {

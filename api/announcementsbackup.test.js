@@ -47,6 +47,7 @@ describe('announcement publishing API', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 42, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 51, userID: 42 }] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'announcement-row', title: 'Update', body: 'Our event is coming up.' }) });
     vi.stubGlobal('fetch', fetchMock);
     const response = createResponse();
@@ -59,11 +60,31 @@ describe('announcement publishing API', () => {
 
     expect(response.statusCode).toBe(201);
     expect(response.body.announcement.$id).toBe('announcement-row');
-    expect(fetchMock.mock.calls[2][1].headers['X-Appwrite-Key']).toBe('test-server-key');
-    const createRequest = JSON.parse(fetchMock.mock.calls[2][1].body);
-    expect(createRequest.data).toMatchObject({ title: 'Update', body: 'Our event is coming up.' });
+    expect(fetchMock.mock.calls[3][1].headers['X-Appwrite-Key']).toBe('test-server-key');
+    const createRequest = JSON.parse(fetchMock.mock.calls[3][1].body);
+    expect(createRequest.data).toMatchObject({ orgID: 51, title: 'Update', body: 'Our event is coming up.' });
     expect(createRequest.permissions).toContain('read("users")');
     expect(createRequest.permissions).toContain('update("user:org-auth-user")');
+  });
+
+  it('explains when the organization profile is missing', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 42, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer appwrite-user-jwt' },
+      body: { title: 'Update', body: 'Our event is coming up.' }
+    }, response);
+
+    expect(response.statusCode).toBe(404);
+    expect(response.body.error).toContain('No organization profile is linked');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('rejects invalid announcement content', async () => {

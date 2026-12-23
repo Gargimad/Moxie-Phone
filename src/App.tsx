@@ -36,6 +36,10 @@ const orgNav = [
 ] as const;
 const fmtDate = (value?: string) => value ? new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : 'Date to be announced';
 const field = (row: Row | null, key: string, fallback = '') => row?.[key] == null ? fallback : String(row[key]);
+const attendeeCount = (signup:Row) => {
+ const count=Number(signup.group_size);
+ return Number.isSafeInteger(count)&&count>0?count:1;
+};
 const sameOpportunityId = (left: unknown, right: unknown) =>
   left != null && right != null && String(left).trim() !== '' && String(left) === String(right);
 
@@ -49,13 +53,41 @@ export default function App() {
   const [dark,setDark] = useState(false);
   const [toast,setToast] = useState('');
   const [installPrompt,setInstallPrompt] = useState<any>(null);
+  const [signupOpportunity,setSignupOpportunity] = useState<Row|null>(null);
+  const [signupBusy,setSignupBusy] = useState(false);
+  const [signupError,setSignupError] = useState('');
+  const [signupRevision,setSignupRevision] = useState(0);
 
   useEffect(()=>{ document.documentElement.dataset.theme = dark?'dark':'light'; },[dark]);
   useEffect(()=>{ const handler=(e:Event)=>{e.preventDefault();setInstallPrompt(e)}; window.addEventListener('beforeinstallprompt',handler); return ()=>window.removeEventListener('beforeinstallprompt',handler); },[]);
   useEffect(()=>{ (async()=>{ if(!configReady){setAuthLoading(false);return;} try{const auth=await account.get(); const found=await findUserByEmail(auth.email); if(found){const nextProfile=await getProfile(found);setUser(found);setProfile(nextProfile);}else{setAuthIssue('Your Appwrite account is signed in, but no matching Moxie profile was found. If registration was interrupted, use Sign Up with the same email and password to finish setup.');}}catch(error){if(!isUnauthorized(error))setAuthIssue(errorMessage(error));}finally{setAuthLoading(false);} })(); },[]);
   const notify = useCallback((message:string)=>{setToast(message);window.setTimeout(()=>setToast(''),3600)},[]);
   const onLogin = async (next:MoxieUser)=>{const nextProfile=await getProfile(next);setUser(next);setProfile(nextProfile);setPage('overview');notify('Welcome to Moxie!');};
-  const onLogout = async()=>{try{await signOut();}catch{}setUser(null);setProfile(null);setPage('overview');setMobileNav(false);};
+  const onLogout = async()=>{try{await signOut();}catch{}setUser(null);setProfile(null);setSignupOpportunity(null);setSignupError('');setPage('overview');setMobileNav(false);};
+  const submitGroupSignup=async(details:{groupSize:number;groupName:string;groupNotes:string})=>{
+    if(!signupOpportunity||!user)return;
+    setSignupBusy(true);setSignupError('');
+    try{
+      const {jwt}=await account.createJWT();
+      const response=await fetch('/api/event-signups',{
+        method:'POST',
+        headers:{'Content-Type':'application/json',Authorization:`Bearer ${jwt}`},
+        body:JSON.stringify({opportunityID:signupOpportunity.opportunityID,...details})
+      });
+      const text=await response.text();
+      let result:{signup?:Row;error?:string}|null=null;
+      try{result=text?JSON.parse(text) as {signup?:Row;error?:string}:null}catch{result=null}
+      if(!result&&response.status===404)throw new Error('The /api/event-signups endpoint is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
+      if(!result)throw new Error(`Signup service returned an invalid response (HTTP ${response.status}).`);
+      if(!response.ok)throw new Error(result.error||'Could not complete the signup.');
+      if(!result.signup)throw new Error('The signup service returned no registration record.');
+      setSignupOpportunity(null);
+      setSignupRevision(value=>value+1);
+      notify(`You're registered with ${details.groupSize} ${details.groupSize===1?'attendee':'attendees'}.`);
+    }catch(error){
+      setSignupError(error instanceof Error?error.message:'Could not complete the signup.');
+    }finally{setSignupBusy(false)}
+  };
   const nav = user?.role==='org'?orgNav:volunteerNav;
 
   if(authLoading) return <div className="loading-screen"><img src="/moxie-logo.png"/><span className="spinner"/>Preparing your Moxie space…</div>;
@@ -73,23 +105,53 @@ export default function App() {
     {mobileNav&&<button className="scrim" aria-label="Close navigation" onClick={()=>setMobileNav(false)}/>}
     <main className="main-area">
       <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-btn" onClick={()=>setMobileNav(true)}><Menu/></button><div className="breadcrumb">Moxie <span>/</span> <b>{pageLabel(page)}</b></div></div><div className="topbar-actions"><button className="icon-btn" title="Notifications" onClick={()=>setPage('notifications')}><Bell size={19}/></button><button className="top-avatar" onClick={()=>setPage('profile')}>{(profile?.first_name||profile?.org_name||user.email).toString().slice(0,1).toUpperCase()}</button></div></header>
-      <div className="page-wrap"><PageContent page={page} user={user} profile={profile} setProfile={setProfile} notify={notify} setPage={setPage}/></div>
+      <div className="page-wrap"><PageContent page={page} user={user} profile={profile} setProfile={setProfile} notify={notify} setPage={setPage} onRequestSignup={opportunity=>{setSignupError('');setSignupOpportunity(opportunity)}} signupRevision={signupRevision}/></div>
     </main>
     {toast&&<div className="toast"><Check size={17}/>{toast}</div>}
     {installPrompt&&<div className="install-nudge"><span>Install Moxie on your phone for quick access.</span><button onClick={async()=>{await installPrompt.prompt();setInstallPrompt(null)}}>Install</button><button className="icon-btn" onClick={()=>setInstallPrompt(null)}><X size={16}/></button></div>}
+    {signupOpportunity&&user.role==='volunteer'&&<GroupSignupDialog opportunity={signupOpportunity} busy={signupBusy} error={signupError} onClose={()=>{if(!signupBusy){setSignupOpportunity(null);setSignupError('')}}} onSubmit={submitGroupSignup}/>}
   </div>;
 }
 function isUnauthorized(error:unknown){return typeof error==='object'&&error!==null&&'code' in error&&Number(error.code)===401}
 function errorMessage(error:unknown){return error instanceof Error?error.message:'Unable to restore your saved session. Check your connection and Appwrite configuration.'}
 function pageLabel(page:Page){return ({overview:'Dashboard',notifications:'Notifications',browse:'Browse Events',match:'Volunteer Match',bookmarks:'Bookmarks',calendar:'Calendar',events:'My Events',opportunity:'Opportunity details',organizations:'Organizations','my-organizations':'My Organizations',organization:'Organization details',help:'Chat with Moxie',faq:'FAQ','community-help':'Community Help',profile:'Profile', 'org-opportunities':'Events',volunteers:'Volunteers',reports:'Reports',announcements:'Announcements'} as Record<Page,string>)[page]}
 function ConfigScreen(){return <div className="config-screen"><img src="/moxie-logo.png"/><div className="auth-card"><h1>Connect Moxie to Appwrite</h1><p>Copy <code>.env.example</code> to <code>.env</code> and add your Appwrite project ID. No admin API key belongs in this PWA.</p><ol><li>Set the Appwrite endpoint and project ID.</li><li>Keep database ID as <code>moxie</code>.</li><li>Add your deployed bootstrap Function ID to enable new registrations.</li></ol><p className="muted">Then restart the development server.</p></div></div>}
+function GroupSignupDialog({opportunity,busy,error,onClose,onSubmit}:{opportunity:Row;busy:boolean;error:string;onClose:()=>void;onSubmit:(details:{groupSize:number;groupName:string;groupNotes:string})=>Promise<void>}){
+ const [groupSize,setGroupSize]=useState('1');
+ const [groupName,setGroupName]=useState('');
+ const [groupNotes,setGroupNotes]=useState('');
+ useEffect(()=>{
+  const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!busy)onClose()};
+  window.addEventListener('keydown',closeOnEscape);
+  return ()=>window.removeEventListener('keydown',closeOnEscape);
+ },[busy,onClose]);
+ const submit=async(event:React.FormEvent<HTMLFormElement>)=>{
+  event.preventDefault();
+  await onSubmit({groupSize:Number(groupSize),groupName,groupNotes});
+ };
+ return <div className="group-signup-overlay" onMouseDown={event=>{if(event.target===event.currentTarget&&!busy)onClose()}}>
+  <section className="group-signup-dialog" role="dialog" aria-modal="true" aria-labelledby="group-signup-title">
+   <button type="button" className="icon-btn group-signup-close" onClick={onClose} disabled={busy} aria-label="Close signup"><X size={18}/></button>
+   <div className="eyebrow">VOLUNTEER REGISTRATION</div>
+   <h2 id="group-signup-title">Sign up for {field(opportunity,'title','this opportunity')}</h2>
+   <p className="muted">Register yourself or a group. Your account is the registration contact.</p>
+   <form onSubmit={submit}>
+    <label>How many people are attending?<input type="number" min="1" max="50" step="1" value={groupSize} onChange={event=>setGroupSize(event.target.value)} required/></label>
+    <label>Group or team name <span className="muted">(optional)</span><input value={groupName} maxLength={100} onChange={event=>setGroupName(event.target.value)} placeholder="e.g. Northside Community Club"/></label>
+    <label>Notes for the organizer <span className="muted">(optional)</span><textarea value={groupNotes} maxLength={500} rows={3} onChange={event=>setGroupNotes(event.target.value)} placeholder="Logistics or accessibility requests; please don't include sensitive personal information."/></label>
+    {error&&<div className="error-box" role="alert">{error}</div>}
+    <div className="group-signup-actions"><button type="button" className="outline-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="primary-btn" disabled={busy}>{busy?'Registering…':'Confirm signup'}</button></div>
+   </form>
+  </section>
+ </div>;
+}
 function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;notify:(s:string)=>void;initialError:string}){
  const [mode,setMode]=useState<'login'|'register'>('login');const [role,setRole]=useState<'volunteer'|'org'>('volunteer');const [name,setName]=useState('');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setError('');setBusy(true);try{const result=mode==='login'?await signIn(email,password):await signUp({name,email,password,role});if(mode==='register'&&result.user.role!==role){await signOut();throw new Error(`This account is registered as ${result.user.role==='org'?'an organization':'a volunteer'}. Choose the matching account type.`)}await onLogin(result.user);notify(mode==='login'?'Signed in successfully.':'Your Moxie account is ready.');}catch(err:any){setError(err?.message||'Something went wrong. Please try again.')}finally{setBusy(false)}};
  return <div className="auth-layout"><div className="auth-visual"><div className="auth-visual-inner"><img src="/moxie-logo.png"/><div className="eyebrow">MAKE YOUR TIME MATTER</div><h1>Find your place<br/>to <i>make a difference.</i></h1><p>Discover opportunities, connect with organizations, and see the impact of every hour you give.</p><div className="auth-stat-row"><div><b>Discover</b><span>Meaningful causes</span></div><div><b>Connect</b><span>With your community</span></div><div><b>Grow</b><span>Your impact</span></div></div></div></div><div className="auth-panel"><div className="auth-card"><div className="mobile-brand"><img src="/moxie-logo.png"/></div><div className="eyebrow">WELCOME {mode==='login'?'BACK':'TO MOXIE'}</div><h2>{mode==='login'?'Welcome Back':'Create your account'}</h2><p className="muted">{mode==='login'?'Log in to continue your volunteer journey.':'A little moxie goes a long way.'}</p>{initialError&&<div className="error-box">{initialError}</div>}{mode==='register'&&<div className="role-switch"><button className={role==='volunteer'?'selected':''} onClick={()=>setRole('volunteer')} type="button">Volunteer</button><button className={role==='org'?'selected':''} onClick={()=>setRole('org')} type="button">Organization</button></div>}<form onSubmit={submit}>{mode==='register'&&<label>Your name<input value={name} onChange={e=>setName(e.target.value)} placeholder={role==='org'?'Organization contact name':'First and last name'} required/></label>}<label>Email address<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label><label>Password<input type="password" autoComplete={mode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} minLength={mode==='register'?8:undefined} placeholder={mode==='register'?'At least 8 characters':'Your password'} required/></label>{error&&<div className="error-box">{error}</div>}<button className="primary-btn full" disabled={busy}>{busy?'Please wait…':mode==='login'?'Log In':'Create Account'}</button></form><div className="auth-switch">{mode==='login'?"Don't have an account?":"Already have an account?"} <button onClick={()=>{setMode(mode==='login'?'register':'login');setError('')}}>{mode==='login'?'Sign up':'Log in'}</button></div><div className="auth-foot"><ShieldCheck size={14}/> Secure sign-in powered by Appwrite</div></div></div></div>
 }
 function NotificationDot({user}:{user:MoxieUser}){const [count,setCount]=useState(0);useEffect(()=>{let live=true;const load=async()=>{try{const rows=await getMyNotifications(user.userID);if(live)setCount(rows.filter(r=>!r.read_at).length)}catch{}};load();const id=window.setInterval(load,45000);return()=>{live=false;window.clearInterval(id)}},[user.userID]);return count>0?<span className="nav-count">{count>9?'9+':count}</span>:null}
-function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;user:MoxieUser;profile:Row|null;setProfile:(p:Row|null)=>void;notify:(s:string)=>void;setPage:(p:Page)=>void}){
+function PageContent({page,user,profile,setProfile,notify,setPage,onRequestSignup,signupRevision}:{page:Page;user:MoxieUser;profile:Row|null;setProfile:(p:Row|null)=>void;notify:(s:string)=>void;setPage:(p:Page)=>void;onRequestSignup:(opportunity:Row)=>void;signupRevision:number}){
  const [organizationsError,setOrganizationsError]=useState('');
  const [membershipError,setMembershipError]=useState('');
  const [organizationMemberships,setOrganizationMemberships]=useState<Row[]>([]);
@@ -133,7 +195,16 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
      setVolunteerAccessError(error instanceof Error?error.message:'Volunteer profiles are not readable for this organization.');
     }
     try{
-     setOrganizationSignups(await listRows(TABLE.eventSignups,[],300));
+     const {jwt}=await account.createJWT();
+     const response=await fetch('/api/organization-signups',{headers:{Authorization:`Bearer ${jwt}`}});
+     const text=await response.text();
+     let result:{signups?:Row[];error?:string}|null=null;
+     try{result=text?JSON.parse(text) as {signups?:Row[];error?:string}:null}catch{result=null}
+     if(!result&&response.status===404)throw new Error('The /api/organization-signups endpoint is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
+     if(!result)throw new Error(`Signup reporting returned an invalid response (HTTP ${response.status}).`);
+     if(!response.ok)throw new Error(result.error||'Could not load organization signups.');
+     if(!Array.isArray(result.signups))throw new Error('Signup reporting returned an invalid signup list.');
+     setOrganizationSignups(result.signups.map(signup=>({...signup,$id:String(signup.signupID)})));
      setOrganizationSignupError('');
     }catch(error){
      setOrganizationSignups([]);
@@ -143,7 +214,7 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
   }catch(e:any){notify(`Could not load some Moxie data: ${e.message||'check Appwrite permissions'}`)}
   finally{setLoading(false)}
  },[user,notify]);
- useEffect(()=>{load()},[load,refresh]);
+ useEffect(()=>{load()},[load,refresh,signupRevision]);
  useEffect(()=>{
   setRecommendationHistory([]);
   try{setRecommendationHistory(loadRecommendationHistory(user.userID))}
@@ -224,7 +295,7 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
  const useMyLocation=()=>{setLocationError('');if(!navigator.geolocation){setLocationError('Location is not available in this browser.');return}navigator.geolocation.getCurrentPosition(position=>setOrigin({latitude:position.coords.latitude,longitude:position.coords.longitude}),error=>setLocationError(error.code===error.PERMISSION_DENIED?'Location permission was denied. Allow it in your browser settings to use distance filtering.':error.code===error.POSITION_UNAVAILABLE?'Your current location could not be determined.':'Location request timed out. Try again.'),{enableHighAccuracy:false,timeout:10000,maximumAge:300000})};
  const markRead=async(n:Row)=>{try{await tables.updateRow({databaseId,tableId:TABLE.notifications,rowId:n.$id,data:{read_at:new Date().toISOString()}});setNotifications(v=>v.map(x=>x.$id===n.$id?{...x,read_at:new Date().toISOString()}:x));}catch(e:any){notify(`Couldn't update notification: ${e.message}`)}};
  const toggleBookmark=async(o:Row)=>{try{const existing=bookmarks.find(b=>Number(b.opportunityID)===Number(o.opportunityID));if(existing){await tables.deleteRow({databaseId,tableId:TABLE.bookmarks,rowId:existing.$id});setBookmarks(v=>v.filter(b=>b.$id!==existing.$id));notify('Removed from bookmarks.')}else{const row=await tables.createRow({databaseId,tableId:TABLE.bookmarks,rowId:ID.unique(),data:{bookmarkID:Date.now(),userID:user.userID,opportunityID:o.opportunityID,created_at:new Date().toISOString()},permissions:await currentUserPermissions()});setBookmarks(v=>[...v,row as Row]);notify('Saved to bookmarks.')}}catch(e:any){notify(`Bookmark update failed: ${e.message}`)}};
- const signup=async(o:Row)=>{try{await tables.createRow({databaseId,tableId:TABLE.eventSignups,rowId:ID.unique(),data:{signupID:Date.now(),userID:user.userID,opportunityID:o.opportunityID,status:'registered',signup_time:new Date().toISOString(),hours_logged:0},permissions:await currentUserPermissions()});notify('You are signed up!');setRefresh(v=>v+1)}catch(e:any){notify(e?.message?.includes('409')?'You may already be signed up for this opportunity.':`Signup failed: ${e.message}`)}};
+ const signup=(opportunity:Row)=>onRequestSignup(opportunity);
  const openOpportunity=(opportunity:Row|null,returnTo:Page)=>{if(!opportunity){notify('Opportunity details are unavailable. Try refreshing your events.');return}trackRecommendation(opportunity);setSelectedOpportunity(opportunity);setDetailReturnPage(returnTo);setPage('opportunity')};
  const openOrganization=(organization:Row,returnTo:Page)=>{setSelectedOrganization(organization);setOrganizationReturnPage(returnTo);setPage('organization')};
  const joinOrganization=async(organization:Row)=>{
@@ -294,7 +365,7 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
  if(page==='calendar')return <MonthCalendar signups={signupRows} userId={user.userID} onBrowse={()=>setPage('browse')} onOpenOpportunity={opportunity=>openOpportunity(opportunity,'calendar')}/>;
  if(page==='opportunity'&&selectedOpportunity)return <OpportunityDetails item={selectedOpportunity} saved={bookmarks.some(b=>Number(b.opportunityID)===Number(selectedOpportunity.opportunityID))} signedUp={signups.some(s=>sameOpportunityId(s.opportunityID,selectedOpportunity.opportunityID))} onBack={()=>setPage(detailReturnPage)} onSave={()=>toggleBookmark(selectedOpportunity)} onSignup={()=>signup(selectedOpportunity)}/>;
  if(page==='opportunity')return <><PageHeading eyebrow="YOUR COMMITMENTS" title="Opportunity details" subtitle="This opportunity could not be loaded."/><button className="outline-btn" onClick={()=>setPage(detailReturnPage)}><ArrowLeft size={15}/> Go back</button></>;
- if(page==='events')return <><PageHeading eyebrow="YOUR COMMITMENTS" title="My Events" subtitle="Keep track of the opportunities you have joined."/><div className="list-panel">{signupRows.length?signupRows.map(s=><div className="event-list-row" key={s.$id}><div className="date-tile"><b>{s.opportunity?.event_date?new Date(s.opportunity.event_date).getDate():'—'}</b><span>{s.opportunity?.event_date?new Date(s.opportunity.event_date).toLocaleDateString(undefined,{month:'short'}):'TBD'}</span></div><div className="event-row-copy">{s.opportunity?<button type="button" className="event-detail-link" onClick={()=>openOpportunity(s.opportunity,'events')}>{field(s.opportunity,'title',`Opportunity #${s.opportunityID}`)}</button>:<b>{`Opportunity #${s.opportunityID}`}</b>}<span>{fmtDate(s.opportunity?.event_date)} · {field(s.opportunity,'city','Location to be announced')}</span><small className="status-pill">{field(s,'status','registered')}</small></div></div>):<Empty icon={CalendarDays} title="Your events list is empty" text="When you sign up for an opportunity, it will appear here." action={()=>setPage('browse')} actionLabel="Find opportunities"/>}</div></>;
+ if(page==='events')return <><PageHeading eyebrow="YOUR COMMITMENTS" title="My Events" subtitle="Keep track of the opportunities you have joined."/><div className="list-panel">{signupRows.length?signupRows.map(s=><div className="event-list-row" key={s.$id}><div className="date-tile"><b>{s.opportunity?.event_date?new Date(s.opportunity.event_date).getDate():'—'}</b><span>{s.opportunity?.event_date?new Date(s.opportunity.event_date).toLocaleDateString(undefined,{month:'short'}):'TBD'}</span></div><div className="event-row-copy">{s.opportunity?<button type="button" className="event-detail-link" onClick={()=>openOpportunity(s.opportunity,'events')}>{field(s.opportunity,'title',`Opportunity #${s.opportunityID}`)}</button>:<b>{`Opportunity #${s.opportunityID}`}</b>}<span>{fmtDate(s.opportunity?.event_date)} · {field(s.opportunity,'city','Location to be announced')} · {attendeeCount(s)} {attendeeCount(s)===1?'attendee':'attendees'}</span>{field(s,'group_name')&&<small>Group: {field(s,'group_name')}</small>}{field(s,'group_notes')&&<small>Notes: {field(s,'group_notes')}</small>}<small className="status-pill">{field(s,'status','registered')}</small></div></div>):<Empty icon={CalendarDays} title="Your events list is empty" text="When you sign up for an opportunity, it will appear here." action={()=>setPage('browse')} actionLabel="Find opportunities"/>}</div></>;
  if(page==='organization'&&selectedOrganization){
   const isMember=organizationMemberships.some(member=>sameOpportunityId(member.orgID,selectedOrganization.orgID));
   return <OrganizationDetails item={selectedOrganization} joined={isMember} joining={joiningOrganization} membershipUnavailable={Boolean(membershipError)} onBack={()=>setPage(organizationReturnPage)} onJoin={()=>joinOrganization(selectedOrganization)}/>;
@@ -317,7 +388,7 @@ function PageContent({page,user,profile,setProfile,notify,setPage}:{page:Page;us
 function PageHeading({eyebrow,title,subtitle,action}:{eyebrow:string;title:string;subtitle:string;action?:React.ReactNode}){return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{subtitle}</p></div>{action}</div>}
 function OrganizationDashboard({organization,opportunities,signups,signupError,onEvents,onVolunteers}:{organization:Row|null;opportunities:Row[];signups:Row[];signupError:string;onEvents:()=>void;onVolunteers:()=>void}){
  const upcoming=opportunities.filter(opportunity=>!opportunity.event_date||new Date(String(opportunity.event_date)).getTime()>=Date.now());
- const signupCount=opportunities.reduce((total,opportunity)=>total+signups.filter(signup=>String(signup.opportunityID)===String(opportunity.opportunityID)).length,0);
+ const signupCount=opportunities.reduce((total,opportunity)=>total+signups.filter(signup=>String(signup.opportunityID)===String(opportunity.opportunityID)).reduce((count,signup)=>count+attendeeCount(signup),0),0);
  const hours=signups.reduce((total,signup)=>total+Number(signup.hours_logged||0),0);
  return <><PageHeading eyebrow="ORGANIZATION WORKSPACE" title={`Welcome, ${field(organization,'org_name','organization')}`} subtitle="Your impact at a glance. Manage events and connect with volunteers." action={<button type="button" className="primary-btn org-dashboard-create" onClick={onEvents}>Create an event <Plus size={16}/></button>}/>
   <div className="org-dashboard-stats">
@@ -326,7 +397,7 @@ function OrganizationDashboard({organization,opportunities,signups,signupError,o
    <Stat icon={Users} label="Volunteer signups" value={signupError?'—':signupCount}/>
    <Stat icon={Clock3} label="Volunteer hours logged" value={signupError?'—':hours.toFixed(1)}/>
   </div>
-  {signupError&&<p className="filter-help" role="status">Signup and hour totals are hidden because your current Appwrite permissions do not allow reading volunteer signup rows.</p>}
+  {signupError&&<p className="filter-help" role="status">Signup totals are unavailable. {signupError}</p>}
   <div className="org-dashboard-columns">
    <section className="org-dashboard-section"><div className="section-heading"><div><div className="eyebrow">YOUR PROGRAMS</div><h2>Upcoming events</h2></div><button type="button" className="text-btn" onClick={onEvents}>Manage events <ArrowRight size={15}/></button></div>
     {upcoming.slice(0,4).length?<div className="org-dashboard-event-list">{upcoming.slice(0,4).map(opportunity=><div className="org-dashboard-event" key={opportunity.$id}><div className="date-tile"><b>{opportunity.event_date?new Date(String(opportunity.event_date)).getDate():'—'}</b><span>{opportunity.event_date?new Date(String(opportunity.event_date)).toLocaleDateString(undefined,{month:'short'}):'TBD'}</span></div><div><strong>{field(opportunity,'title','Volunteer event')}</strong><span>{field(opportunity,'category','Community')} · {field(opportunity,'city',opportunity.is_remote?'Remote':'Location TBD')}</span></div></div>)}</div>:<Empty icon={CalendarDays} title="No upcoming events" text="Create your first volunteer opportunity to get started." action={onEvents} actionLabel="Create an event"/>}
@@ -387,8 +458,9 @@ function OrganizationEvents({user,organization,opportunities,signups,onCreated}:
   </form>
   <div className="section-heading org-events-list-heading"><div><div className="eyebrow">YOUR ORGANIZATION</div><h2>Published opportunities</h2></div><span className="status-pill">{opportunities.length} total</span></div>
   <div className="org-owned-events">{opportunities.length?opportunities.map(opportunity=>{
-   const count=signups.filter(signup=>String(signup.opportunityID)===String(opportunity.opportunityID)).length;
-   return <article className="org-owned-event" key={opportunity.$id}><div className="org-owned-event-icon"><CalendarDays size={20}/></div><div className="org-owned-event-copy"><span className="eyebrow">{field(opportunity,'category','Community')} · {fmtDate(field(opportunity,'event_date'))}</span><h3>{field(opportunity,'title','Volunteer event')}</h3><p>{field(opportunity,'description')}</p><span>{field(opportunity,'city',opportunity.is_remote?'Remote':'Location TBD')} · {count} {count===1?'signup':'signups'}</span></div><span className="status-pill">{opportunity.is_remote?'Remote':'In person'}</span></article>;
+   const eventSignups=signups.filter(signup=>String(signup.opportunityID)===String(opportunity.opportunityID));
+   const count=eventSignups.reduce((total,signup)=>total+attendeeCount(signup),0);
+   return <article className="org-owned-event" key={opportunity.$id}><div className="org-owned-event-icon"><CalendarDays size={20}/></div><div className="org-owned-event-copy"><span className="eyebrow">{field(opportunity,'category','Community')} · {fmtDate(field(opportunity,'event_date'))}</span><h3>{field(opportunity,'title','Volunteer event')}</h3><p>{field(opportunity,'description')}</p><span>{field(opportunity,'city',opportunity.is_remote?'Remote':'Location TBD')} · {count} {count===1?'attendee':'attendees'}</span>{eventSignups.length>0&&<div className="org-event-signups"><strong>Signup details</strong>{eventSignups.map(signup=><div className="org-event-signup" key={signup.$id}><span>{attendeeCount(signup)} {attendeeCount(signup)===1?'attendee':'attendees'}{field(signup,'group_name')?` · ${field(signup,'group_name')}`:''}</span>{field(signup,'signup_time')&&<small>Registered {fmtDate(field(signup,'signup_time'))}</small>}{field(signup,'group_notes')&&<small>Notes: {field(signup,'group_notes')}</small>}</div>)}</div>}</div><span className="status-pill">{opportunity.is_remote?'Remote':'In person'}</span></article>;
   }):<Empty icon={CalendarDays} title="No published events yet" text="Create an event above to invite volunteers to your organization."/>}</div>
  </>;
 }
@@ -607,6 +679,7 @@ function Announcements({user,notify}:{user:MoxieUser;notify:(message:string)=>vo
    const text=await response.text();
    let result:{announcement?:Row;error?:string}|null=null;
    try{result=text?JSON.parse(text) as {announcement?:Row;error?:string}:null}catch{result=null}
+   if(!result&&response.status===404)throw new Error('The /api/announcements endpoint is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
    if(!result)throw new Error(`Announcement service returned an invalid response (HTTP ${response.status}). Check the deployed Vercel API route.`);
    if(!response.ok)throw new Error(result.error||'Could not publish the announcement.');
    if(!result.announcement)throw new Error('Announcement was published but the server returned no announcement record.');

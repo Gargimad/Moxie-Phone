@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import handler from './opportunities.js';
+import handler from '/api/opportunities.js';
 
 function createResponse() {
   return {
@@ -80,7 +80,8 @@ describe('organization opportunity API', () => {
     configureEnvironment();
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 45, role: 'org' }] }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 45, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 91, userID: 45 }] }) });
     vi.stubGlobal('fetch', fetchMock);
     const response = createResponse();
 
@@ -91,14 +92,35 @@ describe('organization opportunity API', () => {
     }, response);
 
     expect(response.statusCode).toBe(400);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns a clear not-found error when the organization profile is missing', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 45, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer jwt' },
+      body: { title: 'Garden', description: 'Planting day', category: 'Environment' }
+    }, response);
+
+    expect(response.statusCode).toBe(404);
+    expect(response.body.error).toContain('No organization profile is linked');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('rejects impossible event dates', async () => {
     configureEnvironment();
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 45, role: 'org' }] }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 45, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 91, userID: 45 }] }) });
     vi.stubGlobal('fetch', fetchMock);
     const response = createResponse();
 
@@ -109,7 +131,7 @@ describe('organization opportunity API', () => {
     }, response);
 
     expect(response.statusCode).toBe(400);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('returns Appwrite schema errors when an event cannot be created', async () => {

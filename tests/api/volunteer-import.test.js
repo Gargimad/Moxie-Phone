@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import handler from './volunteer-import.js';
-import { activationCodeMatches } from '../server/volunteer-activation.js';
+import handler from '../../api/volunteer-import.js';
+import { activationCodeMatches } from '../../server/volunteer-activation.js';
 
 function createResponse() {
   return {

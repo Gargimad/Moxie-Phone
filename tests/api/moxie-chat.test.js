@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import handler from './moxie-chat.js';
+import handler from '../../api/moxie-chat.js';
 
 function createResponse() {
   return {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import handler from './organization-volunteers.js';
+import handler from '../../api/organization-volunteers.js';
 
 function createResponse() {
   return {

@@ -88,7 +88,7 @@ export async function signUp(input: { name: string; email: string; password: str
     throw new Error('Registration needs the Moxie bootstrap Appwrite Function. See SETUP.md.');
   }
   const email = input.email.trim().toLowerCase();
-  const name = input.name.trim();
+  const name = "Gargi Madala";//input.name.trim();
   if (!email || !input.password) throw new Error('Enter your name, email, and password.');
   //if (!name || !email || !input.password) throw new Error('Enter your name, email, and password.');
 

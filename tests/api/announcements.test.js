@@ -48,7 +48,8 @@ describe('announcement publishing API', () => {
       .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 42, role: 'org' }] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 51, userID: 42 }] }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'announcement-row', title: 'Update', body: 'Our event is coming up.' }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'announcement-row', title: 'Update', body: 'Our event is coming up.' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [] }) });
     vi.stubGlobal('fetch', fetchMock);
     const response = createResponse();
 
@@ -60,11 +61,75 @@ describe('announcement publishing API', () => {
 
     expect(response.statusCode).toBe(201);
     expect(response.body.announcement.$id).toBe('announcement-row');
+    expect(response.body.notificationsSent).toBe(0);
     expect(fetchMock.mock.calls[3][1].headers['X-Appwrite-Key']).toBe('test-server-key');
     const createRequest = JSON.parse(fetchMock.mock.calls[3][1].body);
     expect(createRequest.data).toMatchObject({ orgID: 51, title: 'Update', body: 'Our event is coming up.' });
     expect(createRequest.permissions).toContain('read("users")');
     expect(createRequest.permissions).toContain('update("user:org-auth-user")');
+  });
+
+  it('creates a private notification for each organization member', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 42, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 51, userID: 42, org_name: 'Garden Group' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'announcement-row', title: 'Update', body: 'Our event is coming up.' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 17 }] }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ rows: [{ userID: 17, $permissions: ['read("user:volunteer-auth-user")'] }] })
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'notification-row' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer appwrite-user-jwt' },
+      body: { title: ' Update ', body: ' Our event is coming up. ' }
+    }, response);
+
+    expect(response.statusCode).toBe(201);
+    expect(response.body.notificationsSent).toBe(1);
+    expect(response.body.notificationWarning).toBe('');
+    const notificationRequest = JSON.parse(fetchMock.mock.calls[6][1].body);
+    expect(notificationRequest.data).toMatchObject({
+      userID: 17,
+      message: 'Garden Group posted an announcement: Update',
+      type: 'Announcement'
+    });
+    expect(notificationRequest.data).not.toHaveProperty('related_opportunity_id');
+    expect(notificationRequest.permissions).toEqual([
+      'read("user:volunteer-auth-user")',
+      'update("user:volunteer-auth-user")',
+      'delete("user:volunteer-auth-user")'
+    ]);
+  });
+
+  it('reports when a member row cannot be assigned a private notification', async () => {
+    configureEnvironment();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth-user', email: 'org@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 42, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 51, userID: 42 }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'announcement-row', title: 'Update' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 17 }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 17, $permissions: [] }] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer appwrite-user-jwt' },
+      body: { title: 'Update', body: 'Our event is coming up.' }
+    }, response);
+
+    expect(response.statusCode).toBe(201);
+    expect(response.body.notificationsSent).toBe(0);
+    expect(response.body.notificationWarning).toContain('missing a unique owner read permission');
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 
   it('explains when the organization profile is missing', async () => {

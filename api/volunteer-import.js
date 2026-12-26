@@ -90,13 +90,13 @@ async function createInviteRecord({
   hours
 }) {
   const { email, name, row, index } = volunteer;
-
   const code = newActivationCode();
 
   const expiresAt = new Date(
     Date.now() + hours * 60 * 60 * 1000
   ).toISOString();
 
+  // Only attributes that exist in volunteer_activation_codes.
   const activationRow = await createActivationRow(
     endpoint,
     databaseId,
@@ -104,15 +104,15 @@ async function createInviteRecord({
     headers,
     {
       email,
-      name,
       orgID: organization.orgID,
-      org_name: String(
-        organization.org_name || 'A Moxie organization'
-      ).slice(0, 150),
       code_hash: hashActivationCode(email, code),
-      expires_at: expiresAt
+      expires_at: expiresAt,
+      attempts: 0
     }
   );
+
+  const organizationName =
+    organization.org_name || 'A Moxie organization';
 
   return {
     row,
@@ -122,8 +122,7 @@ async function createInviteRecord({
     message: {
       ...inviteEmail({
         name,
-        organizationName:
-          organization.org_name || 'A Moxie organization',
+        organizationName,
         code,
         activationUrl: `${appUrl}/?activate=1`,
         hours
@@ -160,10 +159,7 @@ export default async function handler(req, res) {
     });
   }
 
-  // --------------------------------------------------
-  // SERVER CONFIGURATION
-  // --------------------------------------------------
-
+  // Server configuration.
   const endpoint = (
     process.env.APPWRITE_ENDPOINT ||
     process.env.VITE_APPWRITE_ENDPOINT ||
@@ -214,7 +210,6 @@ export default async function handler(req, res) {
 
   const invalid = [];
 
-  // Validate Appwrite endpoint.
   if (endpoint) {
     try {
       const parsedEndpoint = new URL(endpoint);
@@ -236,7 +231,6 @@ export default async function handler(req, res) {
     }
   }
 
-  // Validate Moxie application URL.
   if (appUrl) {
     try {
       const parsedAppUrl = new URL(appUrl);
@@ -258,7 +252,6 @@ export default async function handler(req, res) {
     }
   }
 
-  // Validate SMTP port.
   const smtpPort = Number(process.env.SMTP_PORT || 465);
 
   if (
@@ -271,21 +264,17 @@ export default async function handler(req, res) {
     });
   }
 
-  // Return detailed configuration diagnostics.
   if (missing.length > 0 || invalid.length > 0) {
     const details = [
       ...missing.map(name => `${name} is missing.`),
       ...invalid.map(item => `${item.variable}: ${item.problem}`)
     ];
 
-    console.error(
-      'Moxie volunteer import configuration check failed:',
-      {
-        missing,
-        invalid,
-        configured: configStatus
-      }
-    );
+    console.error('Moxie volunteer import configuration check failed:', {
+      missing,
+      invalid,
+      configured: configStatus
+    });
 
     return sendJson(res, 503, {
       error: 'Moxie email invitations cannot be sent because server configuration is incomplete.',
@@ -296,20 +285,9 @@ export default async function handler(req, res) {
     });
   }
 
-  console.info(
-    'Moxie volunteer import configuration check passed.'
-  );
-
-  // --------------------------------------------------
-  // VALIDATE APPLICATION URL
-  // --------------------------------------------------
-
   const parsedAppUrl = new URL(appUrl);
 
-  // --------------------------------------------------
-  // VERIFY AUTHENTICATED APPWRITE USER
-  // --------------------------------------------------
-
+  // Verify the authenticated Appwrite account.
   const jwt = (
     req.headers.authorization || ''
   ).replace(/^Bearer\s+/i, '').trim();
@@ -352,20 +330,13 @@ export default async function handler(req, res) {
     });
   }
 
-  // --------------------------------------------------
-  // APPWRITE SERVER HEADERS
-  // --------------------------------------------------
-
   const headers = {
     'X-Appwrite-Project': projectId,
     'X-Appwrite-Key': apiKey,
     'Content-Type': 'application/json'
   };
 
-  // --------------------------------------------------
-  // RESOLVE ORGANIZATION PROFILE
-  // --------------------------------------------------
-
+  // Only organization accounts may send invitations.
   let resolved;
 
   try {
@@ -387,10 +358,7 @@ export default async function handler(req, res) {
     });
   }
 
-  // --------------------------------------------------
-  // VALIDATE IMPORT REQUEST
-  // --------------------------------------------------
-
+  // Validate the uploaded roster.
   const body = parseBody(req.body);
 
   if (
@@ -409,20 +377,12 @@ export default async function handler(req, res) {
     });
   }
 
-  // --------------------------------------------------
-  // VALIDATE INDIVIDUAL VOLUNTEERS
-  // --------------------------------------------------
-
   const hours = expiryHours();
   const results = new Array(body.volunteers.length);
   const seenEmails = new Set();
   const validVolunteers = [];
 
-  for (
-    let index = 0;
-    index < body.volunteers.length;
-    index += 1
-  ) {
+  for (let index = 0; index < body.volunteers.length; index += 1) {
     const volunteer = body.volunteers[index] || {};
 
     const email = typeof volunteer.email === 'string'
@@ -462,17 +422,10 @@ export default async function handler(req, res) {
     }
   }
 
-  // --------------------------------------------------
-  // CHECK EXISTING MOXIE ACCOUNTS
-  // --------------------------------------------------
-
+  // Check whether any addresses already belong to organization accounts.
   const existingUsers = [];
 
-  for (
-    let offset = 0;
-    offset < validVolunteers.length;
-    offset += 50
-  ) {
+  for (let offset = 0; offset < validVolunteers.length; offset += 50) {
     const emails = validVolunteers
       .slice(offset, offset + 50)
       .map(volunteer => volunteer.email);
@@ -507,7 +460,8 @@ export default async function handler(req, res) {
   const nonVolunteerEmails = new Set(
     existingUsers
       .filter(user => user.role !== 'volunteer')
-      .map(user => String(user.email).trim().toLowerCase())
+      .map(user => String(user.email || '').trim().toLowerCase())
+      .filter(Boolean)
   );
 
   const eligible = validVolunteers.filter(volunteer => {
@@ -524,10 +478,7 @@ export default async function handler(req, res) {
     return false;
   });
 
-  // --------------------------------------------------
-  // CREATE ACTIVATION RECORDS
-  // --------------------------------------------------
-
+  // Create activation records.
   const invites = await runWithConcurrency(
     eligible,
     ROW_CONCURRENCY,
@@ -559,10 +510,7 @@ export default async function handler(req, res) {
     }
   );
 
-  // --------------------------------------------------
-  // SEND GMAIL SMTP INVITATIONS
-  // --------------------------------------------------
-
+  // Send invitations through Gmail SMTP.
   const pendingEmails = invites.filter(Boolean);
 
   await runWithConcurrency(
@@ -572,14 +520,11 @@ export default async function handler(req, res) {
       try {
         const delivery = await sendMoxieEmail(invite.message);
 
-        console.info(
-          'Moxie invitation email accepted by SMTP:',
-          {
-            email: invite.email,
-            messageId: delivery?.messageId || 'Unavailable',
-            accepted: delivery?.accepted?.length || 0
-          }
-        );
+        console.info('Moxie invitation email accepted by SMTP:', {
+          email: invite.email,
+          messageId: delivery?.messageId || 'Unavailable',
+          accepted: delivery?.accepted?.length || 0
+        });
 
         results[invite.index] = {
           row: invite.row,
@@ -587,16 +532,13 @@ export default async function handler(req, res) {
           sent: true
         };
       } catch (error) {
-        console.error(
-          'Moxie invitation email delivery failed:',
-          {
-            email: invite.email,
-            message: error?.message || 'Unknown SMTP error',
-            code: error?.code || 'Unknown'
-          }
-        );
+        console.error('Moxie invitation email delivery failed:', {
+          email: invite.email,
+          message: error?.message || 'Unknown SMTP error',
+          code: error?.code || 'Unknown'
+        });
 
-        // Invalidate the activation code if delivery fails.
+        // Expire the activation record if email delivery fails.
         try {
           if (invite.activationRow?.$id) {
             await updateActivationRow(
@@ -624,10 +566,6 @@ export default async function handler(req, res) {
       }
     }
   );
-
-  // --------------------------------------------------
-  // RETURN IMPORT RESULTS
-  // --------------------------------------------------
 
   return sendJson(res, 200, {
     sentCount: results.filter(result => result?.sent).length,

@@ -89,7 +89,8 @@ export async function signUp(input: { name: string; email: string; password: str
   }
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
-  if (!name || !email || !input.password) throw new Error('Enter your name, email, and password.');
+  if (!email || !input.password) throw new Error('Enter your name, email, and password.');
+  //if (!name || !email || !input.password) throw new Error('Enter your name, email, and password.');
 
   const current = await getCurrentAuthUser();
   if (current && current.email.trim().toLowerCase() !== email) {

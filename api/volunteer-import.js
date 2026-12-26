@@ -168,67 +168,143 @@ export default async function handler(req, res) {
     process.env.APPWRITE_ENDPOINT ||
     process.env.VITE_APPWRITE_ENDPOINT ||
     ''
-  ).replace(/\/$/, '');
+  ).trim().replace(/\/$/, '');
 
-  const projectId =
+  const projectId = (
     process.env.APPWRITE_PROJECT_ID ||
-    process.env.VITE_APPWRITE_PROJECT_ID;
+    process.env.VITE_APPWRITE_PROJECT_ID ||
+    ''
+  ).trim();
 
-  const databaseId =
+  const databaseId = (
     process.env.MOXIE_DATABASE_ID ||
     process.env.VITE_APPWRITE_DATABASE_ID ||
-    'moxie';
+    'moxie'
+  ).trim();
 
-  const apiKey = process.env.MOXIE_SERVER_API_KEY;
-  const appUrl = process.env.MOXIE_APP_URL;
+  const apiKey = (
+    process.env.MOXIE_SERVER_API_KEY || ''
+  ).trim();
+
+  const appUrl = (
+    process.env.MOXIE_APP_URL || ''
+  ).trim();
+
+  const smtpUser = (
+    process.env.SMTP_USER || ''
+  ).trim();
+
+  const smtpPassword = (
+    process.env.SMTP_PASSWORD || ''
+  ).trim();
 
   const configStatus = {
     APPWRITE_ENDPOINT: Boolean(endpoint),
     APPWRITE_PROJECT_ID: Boolean(projectId),
+    MOXIE_DATABASE_ID: Boolean(databaseId),
     MOXIE_SERVER_API_KEY: Boolean(apiKey),
     MOXIE_APP_URL: Boolean(appUrl),
-    SMTP_USER: Boolean(process.env.SMTP_USER),
-    SMTP_PASSWORD: Boolean(process.env.SMTP_PASSWORD)
+    SMTP_USER: Boolean(smtpUser),
+    SMTP_PASSWORD: Boolean(smtpPassword)
   };
 
   const missing = Object.entries(configStatus)
     .filter(([, configured]) => !configured)
     .map(([name]) => name);
 
-  if (missing.length > 0) {
+  const invalid = [];
+
+  // Validate Appwrite endpoint.
+  if (endpoint) {
+    try {
+      const parsedEndpoint = new URL(endpoint);
+
+      if (
+        parsedEndpoint.protocol !== 'https:' &&
+        parsedEndpoint.hostname !== 'localhost'
+      ) {
+        invalid.push({
+          variable: 'APPWRITE_ENDPOINT',
+          problem: 'Must use HTTPS.'
+        });
+      }
+    } catch {
+      invalid.push({
+        variable: 'APPWRITE_ENDPOINT',
+        problem: 'Must be a valid URL.'
+      });
+    }
+  }
+
+  // Validate Moxie application URL.
+  if (appUrl) {
+    try {
+      const parsedAppUrl = new URL(appUrl);
+
+      if (
+        parsedAppUrl.protocol !== 'https:' &&
+        parsedAppUrl.hostname !== 'localhost'
+      ) {
+        invalid.push({
+          variable: 'MOXIE_APP_URL',
+          problem: 'Must use HTTPS.'
+        });
+      }
+    } catch {
+      invalid.push({
+        variable: 'MOXIE_APP_URL',
+        problem: 'Must be a valid URL.'
+      });
+    }
+  }
+
+  // Validate SMTP port.
+  const smtpPort = Number(process.env.SMTP_PORT || 465);
+
+  if (
+    !Number.isInteger(smtpPort) ||
+    ![465, 587].includes(smtpPort)
+  ) {
+    invalid.push({
+      variable: 'SMTP_PORT',
+      problem: 'Must be either 465 or 587.'
+    });
+  }
+
+  // Return detailed configuration diagnostics.
+  if (missing.length > 0 || invalid.length > 0) {
+    const details = [
+      ...missing.map(name => `${name} is missing.`),
+      ...invalid.map(item => `${item.variable}: ${item.problem}`)
+    ];
+
     console.error(
-      'Moxie volunteer import missing configuration:',
-      missing
+      'Moxie volunteer import configuration check failed:',
+      {
+        missing,
+        invalid,
+        configured: configStatus
+      }
     );
 
     return sendJson(res, 503, {
-      error: 'Missing server configuration.',
-      missing
+      error: 'Moxie email invitations cannot be sent because server configuration is incomplete.',
+      details,
+      missing,
+      invalid,
+      configured: configStatus
     });
   }
+
+  console.info(
+    'Moxie volunteer import configuration check passed.'
+  );
 
   // --------------------------------------------------
   // VALIDATE APPLICATION URL
   // --------------------------------------------------
 
-  let parsedAppUrl;
-
-  try {
-    parsedAppUrl = new URL(appUrl);
-  } catch {
-    return sendJson(res, 503, {
-      error: 'MOXIE_APP_URL must be a valid HTTPS URL.'
-    });
-  }
-
-  if (
-    parsedAppUrl.protocol !== 'https:' &&
-    parsedAppUrl.hostname !== 'localhost'
-  ) {
-    return sendJson(res, 503, {
-      error: 'MOXIE_APP_URL must use HTTPS.'
-    });
-  }
+  const parsedAppUrl = new URL(appUrl);
 
   // --------------------------------------------------
   // VERIFY AUTHENTICATED APPWRITE USER
@@ -412,9 +488,18 @@ export default async function handler(req, res) {
           100
         )
       );
-    } catch {
+    } catch (error) {
+      console.error(
+        'Moxie volunteer import could not check existing accounts:',
+        error?.message || 'Unknown Appwrite error'
+      );
+
       return sendJson(res, 503, {
-        error: 'Could not check for existing Moxie accounts. No invitations were sent.'
+        error: 'Could not check for existing Moxie accounts. No invitations were sent.',
+        details: [
+          'The Appwrite users table could not be queried.',
+          'Check the server API key permissions and users table configuration.'
+        ]
       });
     }
   }
@@ -457,7 +542,12 @@ export default async function handler(req, res) {
           appUrl: parsedAppUrl.origin,
           hours
         });
-      } catch {
+      } catch (error) {
+        console.error(
+          'Moxie could not create an activation record:',
+          error?.message || 'Unknown Appwrite error'
+        );
+
         results[volunteer.index] = {
           row: volunteer.row,
           email: volunteer.email,
@@ -480,14 +570,32 @@ export default async function handler(req, res) {
     EMAIL_CONCURRENCY,
     async invite => {
       try {
-        await sendMoxieEmail(invite.message);
+        const delivery = await sendMoxieEmail(invite.message);
+
+        console.info(
+          'Moxie invitation email accepted by SMTP:',
+          {
+            email: invite.email,
+            messageId: delivery?.messageId || 'Unavailable',
+            accepted: delivery?.accepted?.length || 0
+          }
+        );
 
         results[invite.index] = {
           row: invite.row,
           email: invite.email,
           sent: true
         };
-      } catch {
+      } catch (error) {
+        console.error(
+          'Moxie invitation email delivery failed:',
+          {
+            email: invite.email,
+            message: error?.message || 'Unknown SMTP error',
+            code: error?.code || 'Unknown'
+          }
+        );
+
         // Invalidate the activation code if delivery fails.
         try {
           if (invite.activationRow?.$id) {
@@ -501,8 +609,11 @@ export default async function handler(req, res) {
               invite.activationRow.$permissions
             );
           }
-        } catch {
-          // Do not expose internal server details.
+        } catch (invalidateError) {
+          console.error(
+            'Could not invalidate failed invitation:',
+            invalidateError?.message || 'Unknown Appwrite error'
+          );
         }
 
         results[invite.index] = {

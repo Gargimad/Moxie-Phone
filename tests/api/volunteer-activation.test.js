@@ -52,9 +52,7 @@ describe('volunteer activation API', () => {
     expect(response.statusCode).toBe(200);
     expect(response.body).toEqual({
       verified: true,
-      email: 'jamie@example.org',
-      name: 'Jamie Rivera',
-      organizationName: 'Moxie Helpers'
+      email: 'jamie@example.org'
     });
   });
 

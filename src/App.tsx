@@ -154,8 +154,7 @@ function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;n
  const [email,setEmail]=useState('');
  const [password,setPassword]=useState('');
  const [code,setCode]=useState('');
- const [verified,setVerified]=useState<{name:string;email:string;organizationName:string}|null>(null);
- const [busy,setBusy]=useState(false);
+ const [verified,setVerified]=useState<{email:string}|null>(null); const [busy,setBusy]=useState(false);
  const [verifying,setVerifying]=useState(false);
  const [error,setError]=useState('');
  const changeMode=(next:'login'|'register'|'activate')=>{setMode(next);setError('');setVerified(null)};
@@ -181,15 +180,14 @@ function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;n
     body:JSON.stringify({action:'verify',email,code})
    });
    const text=await response.text();
-   type VerificationResponse={verified?:boolean;email?:string;name?:string;organizationName?:string;error?:string};
-   let result:VerificationResponse|null=null;
+   type VerificationResponse={verified?:boolean;email?:string;error?:string};   let result:VerificationResponse|null=null;
    try{result=text?JSON.parse(text) as VerificationResponse:null}catch{result=null}
    if(!result&&response.status===404)throw new Error('The activation service is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
    if(!result)throw new Error(`Activation service returned an invalid response (HTTP ${response.status}).`);
    if(!response.ok||!result.verified)throw new Error(result.error||'Could not verify this activation code.');
-   setEmail(result.email||email.trim().toLowerCase());
-   setName(result.name||'');
-   setVerified({name:result.name||'',email:result.email||email.trim().toLowerCase(),organizationName:result.organizationName||'your organization'});
+   const verifiedEmail=result.email||email.trim().toLowerCase();
+   setEmail(verifiedEmail);
+   setVerified({email:verifiedEmail});
   }catch(err){
    setError(err instanceof Error?err.message:'Could not verify this activation code.');
   }finally{setVerifying(false)}
@@ -199,7 +197,7 @@ function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;n
   if(!verified){setError('Verify your invitation code before activating your account.');return}
   setBusy(true);
   try{
-   const result=await signUp({name:verified.name,email:verified.email,password,role:'volunteer'});
+   const result=await signUp({name:name.trim(),email:verified.email,password,role:'volunteer'});
    if(result.user.role!=='volunteer'){
     await signOut();
     throw new Error('This email is linked to an organization account. Contact the organization that invited you.');
@@ -230,7 +228,35 @@ function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;n
   <p className="muted">Your invitation code is valid for 24 hours after it is sent. If it expires, ask your organization to send a new invitation.</p>
   <label>Invitation code<input autoComplete="one-time-code" value={code} inputMode="numeric" pattern="[0-9]{8}" onChange={event=>{setCode(event.target.value.replace(/\D/g,'').slice(0,8));setVerified(null)}} maxLength={8} placeholder="8-digit code" required/></label>
   <button type="button" className="outline-btn full" onClick={()=>void verifyCode()} disabled={verifying||busy}>{verifying?'Checking code…':'Verify invitation code'}</button>
-  {verified&&<><div className="org-form-success" role="status">Invitation verified for <strong>{verified.name}</strong>, invited by {verified.organizationName}.</div><label>Create password<input type="password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} minLength={8} placeholder="At least 8 characters" required/></label></>}
+  {verified&&<>
+   <div className="org-form-success" role="status">
+    Invitation verified for <strong>{verified.email}</strong>.
+   </div>
+   <label>
+    Your full name
+    <input
+     type="text"
+     autoComplete="name"
+     value={name}
+     onChange={event=>setName(event.target.value)}
+     placeholder="First and last name"
+     maxLength={100}
+     required
+    />
+   </label>
+   <label>
+    Create password
+    <input
+     type="password"
+     autoComplete="new-password"
+     value={password}
+     onChange={event=>setPassword(event.target.value)}
+     minLength={8}
+     placeholder="At least 8 characters"
+     required
+    />
+   </label>
+  </>}
   {error&&<div className="error-box" role="alert">{error}</div>}
   <button className="primary-btn full" disabled={busy||!verified||verifying}>{busy?'Activating…':'Activate and log in'}</button>
  </form>:<form onSubmit={submit}>

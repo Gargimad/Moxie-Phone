@@ -308,6 +308,21 @@ function PageContent({page,user,profile,setProfile,notify,setPage,onRequestSignu
  },[user,notify]);
  useEffect(()=>{load()},[load,refresh,signupRevision]);
  useEffect(()=>{
+  if(page!=="notifications")return;
+  let live=true;
+  const refreshNotifications=async()=>{
+   try{
+    const rows=await getMyNotifications(user.userID);
+    if(live)setNotifications(rows);
+   }catch(error){
+    if(live)notify(`Could not refresh notifications: ${error instanceof Error?error.message:"Unknown error."}`);
+   }
+  };
+  void refreshNotifications();
+  const timer=window.setInterval(refreshNotifications,15000);
+  return()=>{live=false;window.clearInterval(timer)};
+ },[page,user.userID,notify]);
+ useEffect(()=>{
   setRecommendationHistory([]);
   try{setRecommendationHistory(loadRecommendationHistory(user.userID))}
   catch(error){notify(error instanceof Error?error.message:'Could not load recommendation history.')}
@@ -801,18 +816,59 @@ function Announcements({user,notify}:{user:MoxieUser;notify:(message:string)=>vo
  const [posting,setPosting]=useState(false);
  const [error,setError]=useState('');
  const [loadError,setLoadError]=useState('');
+ const [deliveryReport,setDeliveryReport]=useState<{sent:number;members:number;warning:string}|null>(null);
  const [title,setTitle]=useState('');
  const [body,setBody]=useState('');
  const load=useCallback(async()=>{
   setBusy(true);setLoadError('');
   try{
-   const rows=await listRows(TABLE.announcements,[Query.orderDesc('created_at')],80);
-   setItems(rows);
+   // Announcements are scoped to the organizations relevant to this account.
+   // Organization accounts see only their own posts; volunteers see posts
+   // from organizations they have joined.
+   let allowedOrgIDs = new Set<number>();
+
+   if(user.role==='org'){
+    const profiles=await listRows(
+     TABLE.organizations,
+     [Query.equal('userID',[user.userID])],
+     2
+    );
+    const orgID=Number(profiles[0]?.orgID);
+    if(!Number.isSafeInteger(orgID)||orgID<=0){
+     throw new Error('No valid organization profile is linked to this account.');
+    }
+    allowedOrgIDs.add(orgID);
+   }else{
+    const memberships=await listRows(
+     TABLE.orgMembers,
+     [Query.equal('userID',[user.userID])],
+     300
+    );
+    allowedOrgIDs=new Set(
+     memberships
+      .map(member=>Number(member.orgID))
+      .filter(orgID=>Number.isSafeInteger(orgID)&&orgID>0)
+    );
+   }
+
+   if(allowedOrgIDs.size===0){
+    setItems([]);
+   }else{
+    // Filter by authorized organization IDs in the client. This avoids
+    // requiring a new composite Appwrite index just for the announcement feed.
+    const allRows=await listRows(
+     TABLE.announcements,
+     [Query.orderDesc('created_at')],
+     500
+    );
+    setItems(allRows.filter(row=>allowedOrgIDs.has(Number(row.orgID))));
+   }
   }catch(loadError){
    const message=loadError instanceof Error?loadError.message:'Could not load announcements.';
+   setItems([]);
    setLoadError(message);
   }finally{setBusy(false)}
- },[]);
+ },[user.role,user.userID]);
  useEffect(()=>{void load()},[load]);
  const submit=async(event:React.FormEvent<HTMLFormElement>)=>{
   event.preventDefault();setError('');setPosting(true);
@@ -824,16 +880,21 @@ function Announcements({user,notify}:{user:MoxieUser;notify:(message:string)=>vo
     body:JSON.stringify({title,body})
    });
    const text=await response.text();
-   let result:{announcement?:Row;error?:string}|null=null;
-   try{result=text?JSON.parse(text) as {announcement?:Row;error?:string}:null}catch{result=null}
+   let result:{announcement?:Row;error?:string;notificationsSent?:number;membersFound?:number;notificationWarning?:string}|null=null;
+   try{result=text?JSON.parse(text) as {announcement?:Row;error?:string;notificationsSent?:number;membersFound?:number;notificationWarning?:string}:null}catch{result=null}
    if(!result&&response.status===404)throw new Error('The /api/announcements endpoint is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
    if(!result)throw new Error(`Announcement service returned an invalid response (HTTP ${response.status}). Check the deployed Vercel API route.`);
    if(!response.ok)throw new Error(result.error||'Could not publish the announcement.');
    if(!result.announcement)throw new Error('Announcement was published but the server returned no announcement record.');
    const announcement=result.announcement;
    setItems(current=>[announcement,...current]);
+   const sent=Number.isFinite(result.notificationsSent)?Number(result.notificationsSent):0;
+   const members=Number.isFinite(result.membersFound)?Number(result.membersFound):0;
+   const warning=typeof result.notificationWarning==='string'?result.notificationWarning:'';
+   setDeliveryReport({sent,members,warning});
    setTitle('');setBody('');
-   notify('Announcement published.');
+   if(warning) notify(`Announcement published, but only ${sent} notification(s) were sent. See the delivery report.`);
+   else notify(`Announcement published. ${sent} member notification(s) sent.`);
   }catch(submitError){
    setError(submitError instanceof Error?submitError.message:'Could not publish the announcement.');
   }finally{setPosting(false)}
@@ -845,6 +906,7 @@ function Announcements({user,notify}:{user:MoxieUser;notify:(message:string)=>vo
    <label>Title<input value={title} onChange={event=>setTitle(event.target.value)} maxLength={120} required placeholder="A short headline"/></label>
    <label>Announcement<textarea value={body} onChange={event=>setBody(event.target.value)} maxLength={2000} required rows={4} placeholder="Share an update with the Moxie community."/></label>
    {error&&<div className="error-box" role="alert">{error}</div>}
+   {deliveryReport&&<div className={`announcement-delivery ${deliveryReport.warning?"warning":"success"}`} role="status"><strong>Notification delivery: {deliveryReport.sent} sent</strong>{deliveryReport.warning?<p>{deliveryReport.warning}</p>:<p>{deliveryReport.members===0?'There are no organization members to notify.':`Notifications were created for all ${deliveryReport.members} organization member(s).`}</p>}</div>}
    <button type="submit" className="primary-btn" disabled={posting}>{posting?'Publishing…':'Publish announcement'} <ArrowRight size={15}/></button>
   </form>}
   {loadError&&<div className="error-box" role="alert">{loadError}</div>}

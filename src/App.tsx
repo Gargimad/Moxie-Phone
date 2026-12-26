@@ -227,7 +227,8 @@ function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;n
  {mode==='register'&&<div className="role-switch"><button className={role==='volunteer'?'selected':''} onClick={()=>setRole('volunteer')} type="button">Volunteer</button><button className={role==='org'?'selected':''} onClick={()=>setRole('org')} type="button">Organization</button></div>}
  {mode==='activate'?<form onSubmit={activate}>
   <label>Email address<input type="email" autoComplete="email" value={email} onChange={event=>{setEmail(event.target.value);setVerified(null)}} placeholder="you@example.com" required/></label>
-  <label>Invitation code<input autoComplete="one-time-code" value={code} onChange={event=>{setCode(event.target.value.toUpperCase());setVerified(null)}} maxLength={12} placeholder="12-character code" required/></label>
+  <p className="muted">Your invitation code is valid for 24 hours after it is sent. If it expires, ask your organization to send a new invitation.</p>
+  <label>Invitation code<input autoComplete="one-time-code" value={code} inputMode="numeric" pattern="[0-9]{8}" onChange={event=>{setCode(event.target.value.replace(/\D/g,'').slice(0,8));setVerified(null)}} maxLength={8} placeholder="8-digit code" required/></label>
   <button type="button" className="outline-btn full" onClick={()=>void verifyCode()} disabled={verifying||busy}>{verifying?'Checking code…':'Verify invitation code'}</button>
   {verified&&<><div className="org-form-success" role="status">Invitation verified for <strong>{verified.name}</strong>, invited by {verified.organizationName}.</div><label>Create password<input type="password" autoComplete="new-password" value={password} onChange={event=>setPassword(event.target.value)} minLength={8} placeholder="At least 8 characters" required/></label></>}
   {error&&<div className="error-box" role="alert">{error}</div>}
@@ -608,7 +609,7 @@ function VolunteerImportPanel({user}:{user:MoxieUser}){
  const [reading,setReading]=useState(false);
  const [uploading,setUploading]=useState(false);
  const [error,setError]=useState('');
- const [result,setResult]=useState<{sentCount:number;failed:Array<{row:number;email:string;error:string}>}|null>(null);
+ const [result,setResult]=useState<{sentCount:number;failed:Array<{row:number;email:string;error:string}>;expiryHours?:number}|null>(null);
  const selectFile=async(event:React.ChangeEvent<HTMLInputElement>)=>{
   const file=event.target.files?.[0];
   if(!file)return;
@@ -634,26 +635,26 @@ function VolunteerImportPanel({user}:{user:MoxieUser}){
     body:JSON.stringify({volunteers:parsed.volunteers})
    });
    const text=await response.text();
-   type ImportResponse={sentCount?:number;failed?:Array<{row:number;email:string;error:string}>;error?:string};
+   type ImportResponse={sentCount?:number;failed?:Array<{row:number;email:string;error:string}>;expiryHours?:number;error?:string};
    let body:ImportResponse|null=null;
    try{body=text?JSON.parse(text) as ImportResponse:null}catch{body=null}
    if(!body&&response.status===404)throw new Error('The /api/volunteer-import endpoint is unavailable. Use Vercel deployment or `vercel dev`; plain Vite does not run serverless API routes.');
    if(!body)throw new Error(`Volunteer import returned an invalid response (HTTP ${response.status}).`);
    if(!response.ok)throw new Error(body.error||'Could not import this volunteer roster.');
-   setResult({sentCount:body.sentCount||0,failed:body.failed||[]});
+   setResult({sentCount:body.sentCount||0,failed:body.failed||[],expiryHours:body.expiryHours||24});
   }catch(uploadError){
    setError(uploadError instanceof Error?uploadError.message:'Could not import this volunteer roster.');
   }finally{setUploading(false)}
  };
  return <section className="org-import-panel">
-  <div className="org-import-heading"><div className="org-import-icon"><FileSpreadsheet size={20}/></div><div><div className="eyebrow">BULK VOLUNTEER ONBOARDING</div><h2>Import volunteer roster</h2><p>Upload a CSV or Excel file. Each volunteer receives a secure one-time activation code by email.</p></div></div>
+  <div className="org-import-heading"><div className="org-import-icon"><FileSpreadsheet size={20}/></div><div><div className="eyebrow">BULK VOLUNTEER ONBOARDING</div><h2>Import volunteer roster</h2><p>Upload a CSV or Excel file. Each volunteer receives a unique 8-digit activation code by email, valid for 24 hours.</p></div></div>
   <div className="org-import-actions"><label className="outline-btn org-import-file"><Upload size={15}/>{reading?'Reading file…':'Upload volunteer roster'}<input type="file" accept=".csv,.xlsx" onChange={event=>void selectFile(event)} disabled={reading||uploading}/></label><button type="button" className="text-btn" onClick={downloadTemplate}><Download size={15}/> Download template</button></div>
-  <p className="org-import-hint">Required columns: <strong>Name</strong> and <strong>Email</strong> (or <strong>First Name</strong>, <strong>Last Name</strong>, and <strong>Email</strong>). Up to 250 volunteers per file; files must be under 5 MB.</p>
+  <p className="org-import-hint">Each activation code expires 24 hours after the invitation email is sent. Volunteers can then create a password and join your organization. Required columns: <strong>Name</strong> and <strong>Email</strong> (or <strong>First Name</strong>, <strong>Last Name</strong>, and <strong>Email</strong>). Up to 250 volunteers per file; files must be under 5 MB.</p>
   {fileName&&<p className="org-import-filename">{fileName}</p>}
   {parsed&&<div className="org-import-summary" role="status">{parsed.volunteers.length} valid volunteer{parsed.volunteers.length===1?'':'s'} ready to invite.</div>}
   {parsed?.issues.map((issue,index)=><div className="org-import-issue" key={`${issue.row}-${index}`}>{issue.row?`Row ${issue.row}: `:''}{issue.message}</div>)}
   {error&&<div className="error-box" role="alert">{error}</div>}
-  {result&&<div className="org-import-result" role="status"><strong>{result.sentCount} invitation{result.sentCount===1?'':'s'} sent.</strong>{result.failed.length>0&&<div>{result.failed.map((item,index)=><p key={`${item.row}-${index}`}>Row {item.row}{item.email?` (${item.email})`:''}: {item.error}</p>)}</div>}</div>}
+  {result&&<div className="org-import-result" role="status"><strong>{result.sentCount} invitation{result.sentCount===1?'':'s'} sent.</strong>{result.sentCount>0&&<p>Activation codes expire {result.expiryHours||24} hours after each email is sent.</p>}{result.failed.length>0&&<div>{result.failed.map((item,index)=><p key={`${item.row}-${index}`}>Row {item.row}{item.email?` (${item.email})`:''}: {item.error}</p>)}</div>}</div>}
   <button type="button" className="primary-btn org-import-submit" onClick={()=>void upload()} disabled={uploading||reading||!parsed?.volunteers.length}>{uploading?'Sending invitations…':`Send ${parsed?.volunteers.length||0} invitation${parsed?.volunteers.length===1?'':'s'}`}</button>
  </section>;
 }

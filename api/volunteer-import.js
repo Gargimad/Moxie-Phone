@@ -1,13 +1,15 @@
 import { equalQuery, resolveOrganizationProfile } from '../server/moxie-organization.js';
+import { sendMoxieEmail } from '../server/email.js';
 import {
   createActivationRow, hashActivationCode, newActivationCode,
-  readActivationRows, validEmail
+  readActivationRows, updateActivationRow, validEmail
 } from '../server/volunteer-activation.js';
 
 const ACTIVATION_TABLE = 'volunteer_activation_codes';
 const MAX_VOLUNTEERS = 250;
 const ROW_CONCURRENCY = 20;
-const EMAIL_BATCH_SIZE = 100;
+const EMAIL_CONCURRENCY = 2;
+const DEFAULT_EXPIRY_HOURS = 24;
 
 function sendJson(res, status, data) {
   return res.status(status).json(data);
@@ -22,40 +24,36 @@ function parseBody(body) {
   }
 }
 
-function inviteEmail({ email, name, organizationName, code, activationUrl }) {
-  const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
+function expiryHours() {
+  const configured = Number(process.env.MOXIE_ACTIVATION_CODE_EXPIRY_HOURS || DEFAULT_EXPIRY_HOURS);
+  return Number.isFinite(configured) && configured >= 1 && configured <= 168
+    ? configured
+    : DEFAULT_EXPIRY_HOURS;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[character]);
+}
+
+function inviteEmail({ name, organizationName, code, activationUrl, hours }) {
   const safeName = escapeHtml(name);
   const safeOrganization = escapeHtml(organizationName);
   const safeCode = escapeHtml(code);
   const safeUrl = escapeHtml(activationUrl);
   return {
-    from: process.env.MOXIE_INVITE_FROM,
-    to: [email],
     subject: 'Activate your Moxie volunteer account',
-    text: `Hi ${name},\n\n${organizationName} invited you to Moxie. Activate your account at ${activationUrl} and enter this code: ${code}\n\nThis code expires in 7 days.`,
-    html: `<p>Hi ${safeName},</p><p><strong>${safeOrganization}</strong> invited you to join Moxie as a volunteer.</p><p><a href="${safeUrl}">Activate your account</a>, then enter this code:</p><p style="font-size:24px;font-weight:bold;letter-spacing:3px">${safeCode}</p><p>This code expires in 7 days. If you weren't expecting this invitation, you can ignore this email.</p>`
+    text: `Hi ${name},\n\n${organizationName} invited you to join Moxie as a volunteer.\n\nOpen ${activationUrl}, enter your email address and this 8-digit activation code: ${code}\n\nThis code expires ${hours} hour${hours === 1 ? '' : 's'} after this invitation was sent. If it expires, contact your organization for a new invitation.\n\nIf you weren't expecting this invitation, you can ignore this email.`,
+    html: `<p>Hi ${safeName},</p><p><strong>${safeOrganization}</strong> invited you to join Moxie as a volunteer.</p><p><a href="${safeUrl}">Open Moxie to activate your account</a>, then enter your email address and this 8-digit activation code:</p><p style="font-size:28px;font-weight:bold;letter-spacing:5px">${safeCode}</p><p>This code expires ${hours} hour${hours === 1 ? '' : 's'} after this invitation was sent. If it expires, contact your organization for a new invitation.</p><p>If you weren't expecting this invitation, you can ignore this email.</p>`
   };
 }
 
-async function sendInviteBatch(emails) {
-  const response = await fetch('https://api.resend.com/emails/batch', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(emails)
-  });
-  if (!response.ok) throw new Error('Email delivery failed.');
-}
-
-async function createInviteRecord({ endpoint, databaseId, headers, organization, volunteer, appUrl }) {
+async function createInviteRecord({ endpoint, databaseId, headers, organization, volunteer, appUrl, hours }) {
   const { email, name, row, index } = volunteer;
   const code = newActivationCode();
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-  await createActivationRow(endpoint, databaseId, ACTIVATION_TABLE, headers, {
+  const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+  const activationRow = await createActivationRow(endpoint, databaseId, ACTIVATION_TABLE, headers, {
     email,
     name,
     orgID: organization.orgID,
@@ -67,13 +65,17 @@ async function createInviteRecord({ endpoint, databaseId, headers, organization,
     row,
     index,
     email,
-    message: inviteEmail({
-      email,
-      name,
-      organizationName: organization.org_name || 'A Moxie organization',
-      code,
-      activationUrl: `${appUrl}/?activate=1`
-    })
+    activationRow,
+    message: {
+      ...inviteEmail({
+        name,
+        organizationName: organization.org_name || 'A Moxie organization',
+        code,
+        activationUrl: `${appUrl}/?activate=1`,
+        hours
+      }),
+      to: email
+    }
   };
 }
 
@@ -101,9 +103,11 @@ export default async function handler(req, res) {
   const databaseId = process.env.MOXIE_DATABASE_ID || process.env.VITE_APPWRITE_DATABASE_ID || 'moxie';
   const apiKey = process.env.MOXIE_SERVER_API_KEY;
   const appUrl = process.env.MOXIE_APP_URL;
-  if (!endpoint || !projectId || !apiKey || !process.env.RESEND_API_KEY || !process.env.MOXIE_INVITE_FROM || !appUrl) {
-    return sendJson(res, 503, { error: 'Volunteer import is not configured on the server. Configure Appwrite, email delivery, and the Moxie app URL.' });
+  const smtpReady = Boolean(process.env.SMTP_USER && process.env.SMTP_PASSWORD);
+  if (!endpoint || !projectId || !apiKey || !smtpReady || !appUrl) {
+    return sendJson(res, 503, { error: 'Volunteer import is not configured. Configure Appwrite, Gmail SMTP, and the Moxie app URL in the server environment.' });
   }
+
   let parsedAppUrl;
   try {
     parsedAppUrl = new URL(appUrl);
@@ -151,6 +155,7 @@ export default async function handler(req, res) {
     return sendJson(res, 413, { error: `Import up to ${MAX_VOLUNTEERS} volunteers per upload.` });
   }
 
+  const hours = expiryHours();
   const results = new Array(body.volunteers.length);
   const seenEmails = new Set();
   const validVolunteers = [];
@@ -179,6 +184,7 @@ export default async function handler(req, res) {
       return sendJson(res, 503, { error: 'Could not check for existing Moxie accounts. No invitations were sent.' });
     }
   }
+
   const nonVolunteerEmails = new Set(existingUsers
     .filter(user => user.role !== 'volunteer')
     .map(user => String(user.email).trim().toLowerCase()));
@@ -191,6 +197,7 @@ export default async function handler(req, res) {
     };
     return false;
   });
+
   const invites = await runWithConcurrency(eligible, ROW_CONCURRENCY, async volunteer => {
     try {
       return await createInviteRecord({
@@ -199,7 +206,8 @@ export default async function handler(req, res) {
         headers,
         organization: resolved.organization,
         volunteer,
-        appUrl: parsedAppUrl.origin
+        appUrl: parsedAppUrl.origin,
+        hours
       });
     } catch {
       results[volunteer.index] = {
@@ -210,29 +218,35 @@ export default async function handler(req, res) {
       return null;
     }
   });
+
   const pendingEmails = invites.filter(Boolean);
-  for (let offset = 0; offset < pendingEmails.length; offset += EMAIL_BATCH_SIZE) {
-    const batch = pendingEmails.slice(offset, offset + EMAIL_BATCH_SIZE);
+  await runWithConcurrency(pendingEmails, EMAIL_CONCURRENCY, async invite => {
     try {
-      await sendInviteBatch(batch.map(invite => invite.message));
-      for (const invite of batch) results[invite.index] = {
+      await sendMoxieEmail(invite.message);
+      results[invite.index] = { row: invite.row, email: invite.email, sent: true };
+    } catch {
+      // Invalidate the code if its email was not delivered, so it cannot be used if exposed elsewhere.
+      try {
+        if (invite.activationRow?.$id) {
+          await updateActivationRow(
+            endpoint, databaseId, ACTIVATION_TABLE, invite.activationRow.$id,
+            headers, { expires_at: new Date().toISOString() }, invite.activationRow.$permissions
+          );
+        }
+      } catch {
+        // The original email failure remains the user-facing result; do not expose server details.
+      }
+      results[invite.index] = {
         row: invite.row,
         email: invite.email,
-        sent: true
+        error: 'Invite email could not be sent. Check the Gmail SMTP settings and retry this row.'
       };
-    } catch {
-      for (const invite of batch) {
-        results[invite.index] = {
-          row: invite.row,
-          email: invite.email,
-          error: 'Invite email could not be sent. Check the email service configuration and re-upload this row.'
-        };
-      }
     }
-  }
+  });
 
   return sendJson(res, 200, {
-    sentCount: results.filter(result => result.sent).length,
-    failed: results.filter(result => !result.sent)
+    sentCount: results.filter(result => result?.sent).length,
+    failed: results.filter(result => !result?.sent),
+    expiryHours: hours
   });
 }

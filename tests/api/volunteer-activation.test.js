@@ -27,7 +27,7 @@ describe('volunteer activation API', () => {
 
   it('verifies a valid code and returns only the invitation details', async () => {
     configureEnvironment();
-    const code = 'A1B2C3D4E5F6';
+    const code = '48219375';
     const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -60,7 +60,7 @@ describe('volunteer activation API', () => {
 
   it('does not verify expired or already-used activation codes', async () => {
     configureEnvironment();
-    const code = 'A1B2C3D4E5F6';
+    const code = '48219375';
     const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -95,7 +95,7 @@ describe('volunteer activation API', () => {
     await handler({
       method: 'POST',
       headers: { authorization: 'Bearer unrelated-jwt' },
-      body: { action: 'complete', email: 'jamie@example.org', code: 'A1B2C3D4E5F6' }
+      body: { action: 'complete', email: 'jamie@example.org', code: '48219375' }
     }, response);
 
     expect(response.statusCode).toBe(403);
@@ -105,7 +105,7 @@ describe('volunteer activation API', () => {
 
   it('marks the verified Moxie user and activation code as complete', async () => {
     configureEnvironment();
-    const code = 'A1B2C3D4E5F6';
+    const code = '48219375';
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'auth-user', email: 'jamie@example.org' }) })
       .mockResolvedValueOnce({

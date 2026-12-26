@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import handler from '../../api/volunteer-import.js';
 import { activationCodeMatches } from '../../server/volunteer-activation.js';
+
+const { sendMoxieEmail } = vi.hoisted(() => ({ sendMoxieEmail: vi.fn() }));
+vi.mock('../../server/email.js', () => ({ sendMoxieEmail }));
+
+import handler from '../../api/volunteer-import.js';
 
 function createResponse() {
   return {
@@ -18,25 +22,30 @@ function configureEnvironment() {
   vi.stubEnv('APPWRITE_PROJECT_ID', 'test-project');
   vi.stubEnv('MOXIE_SERVER_API_KEY', 'test-server-key');
   vi.stubEnv('MOXIE_APP_URL', 'https://moxie.example');
-  vi.stubEnv('RESEND_API_KEY', 'test-email-key');
-  vi.stubEnv('MOXIE_INVITE_FROM', 'Moxie <invites@moxie.example>');
+  vi.stubEnv('SMTP_HOST', 'smtp.gmail.com');
+  vi.stubEnv('SMTP_PORT', '465');
+  vi.stubEnv('SMTP_USER', 'sender@gmail.com');
+  vi.stubEnv('SMTP_PASSWORD', 'test-app-password');
+  vi.stubEnv('SMTP_FROM_NAME', 'Moxie');
+  vi.stubEnv('MOXIE_ACTIVATION_CODE_EXPIRY_HOURS', '24');
 }
 
 describe('organization volunteer import API', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+    sendMoxieEmail.mockReset();
   });
 
-  it('stores only an activation-code hash and sends an invitation to the uploaded email', async () => {
+  it('stores only an 8-digit activation-code hash and sends a Gmail SMTP invitation', async () => {
     configureEnvironment();
+    sendMoxieEmail.mockResolvedValue({ messageId: 'smtp-message-id' });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth', email: 'org@example.com' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 73, role: 'org' }] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 12, userID: 73, org_name: 'Moxie Helpers' }] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [] }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'activation-row' }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'email-id' }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'activation-row', $permissions: [] }) });
     vi.stubGlobal('fetch', fetchMock);
     const response = createResponse();
 
@@ -47,7 +56,7 @@ describe('organization volunteer import API', () => {
     }, response);
 
     expect(response.statusCode).toBe(200);
-    expect(response.body).toEqual({ sentCount: 1, failed: [] });
+    expect(response.body).toEqual({ sentCount: 1, failed: [], expiryHours: 24 });
     const stored = JSON.parse(fetchMock.mock.calls[4][1].body);
     expect(stored.data).toMatchObject({
       email: 'jamie@example.org',
@@ -59,12 +68,45 @@ describe('organization volunteer import API', () => {
       'code_hash', 'email', 'expires_at', 'name', 'orgID', 'org_name'
     ]);
     expect(stored.data.code_hash).toMatch(/^[a-f0-9]{64}$/);
-    const [email] = JSON.parse(fetchMock.mock.calls[5][1].body);
-    expect(email.to).toEqual(['jamie@example.org']);
-    const code = email.text.match(/code: ([A-F0-9]{12})/)?.[1];
+    const expiryMs = Date.parse(stored.data.expires_at) - Date.now();
+    expect(expiryMs).toBeGreaterThan(23 * 60 * 60 * 1000);
+    expect(expiryMs).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+
+    expect(sendMoxieEmail).toHaveBeenCalledTimes(1);
+    const email = sendMoxieEmail.mock.calls[0][0];
+    expect(email.to).toBe('jamie@example.org');
+    expect(email.subject).toContain('Activate your Moxie');
+    const code = email.text.match(/8-digit activation code: (\d{8})/)?.[1];
     expect(code).toBeTruthy();
     expect(activationCodeMatches('jamie@example.org', code, stored.data.code_hash)).toBe(true);
+    expect(email.text).toContain('expires 24 hours');
     expect(email.text).not.toContain(stored.data.code_hash);
+  });
+
+  it('invalidates the activation code when SMTP delivery fails', async () => {
+    configureEnvironment();
+    sendMoxieEmail.mockRejectedValue(new Error('SMTP unavailable'));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'org-auth', email: 'org@example.com' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ userID: 73, role: 'org' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [{ orgID: 12, userID: 73, org_name: 'Moxie Helpers' }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rows: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ $id: 'activation-row', $permissions: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = createResponse();
+
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer org-jwt' },
+      body: { volunteers: [{ row: 2, name: 'Jamie Rivera', email: 'jamie@example.org' }] }
+    }, response);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.sentCount).toBe(0);
+    expect(response.body.failed[0].error).toContain('Gmail SMTP');
+    expect(fetchMock.mock.calls[5][0]).toContain('/rows/activation-row');
+    expect(JSON.parse(fetchMock.mock.calls[5][1].body).data.expires_at).toBeTruthy();
   });
 
   it('rejects a volunteer account before attempting an import', async () => {

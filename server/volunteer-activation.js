@@ -1,12 +1,12 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 export function newActivationCode() {
-  return randomBytes(8).toString('hex').slice(0, 12).toUpperCase();
+  return String(randomInt(0, 100000000)).padStart(8, '0');
 }
 
 export function hashActivationCode(email, code) {
   return createHash('sha256')
-    .update(`${String(email).trim().toLowerCase()}:${String(code).trim().toUpperCase()}`)
+    .update(`${String(email).trim().toLowerCase()}:${String(code).trim()}`)
     .digest('hex');
 }
 

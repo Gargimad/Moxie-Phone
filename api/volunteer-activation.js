@@ -21,7 +21,7 @@ function parseBody(body) {
 }
 
 async function verifyActivation({ endpoint, databaseId, headers, email, code }) {
-  if (!validEmail(email) || typeof code !== 'string' || !/^[a-f0-9]{12}$/i.test(code.trim())) {
+  if (!validEmail(email) || typeof code !== 'string' || !/^[0-9]{8}$/.test(code.trim())) {
     return null;
   }
   const rows = await readActivationRows(endpoint, databaseId, ACTIVATION_TABLE, headers, [

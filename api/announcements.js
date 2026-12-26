@@ -52,45 +52,73 @@ async function getRows(url, headers, label) {
   return Array.isArray(result.rows) ? result.rows : [];
 }
 
+async function getAppwriteAccountId(endpoint, headers, member) {
+  const email = typeof member.email === 'string'
+    ? member.email.trim().toLowerCase()
+    : '';
+
+  if (!email) {
+    throw new Error(
+      `Member ${member.userID} has no email address linked to their Moxie account.`
+    );
+  }
+
+  // Resolve the real Appwrite Auth user ID from the member's email.
+  // Do not infer it from the Moxie row's $permissions: migrated rows may
+  // have incomplete permissions even though the Auth account exists.
+  const url = new URL(`${endpoint}/users`);
+  url.searchParams.append('queries[]', equalQuery('email', [email]));
+  url.searchParams.set('limit', '2');
+
+  const response = await fetch(url, { headers });
+
+  if (!response.ok) {
+    let detail = '';
+    try {
+      detail = (await response.json()).message || '';
+    } catch {
+      // Ignore non-JSON error responses.
+    }
+
+    throw new Error(
+      `Could not resolve the Appwrite account for member ${member.userID}` +
+      (response.status === 401 || response.status === 403
+        ? '. The server API key needs the users.read scope.'
+        : `: Appwrite returned HTTP ${response.status}${detail ? `: ${detail}` : ''}`)
+    );
+  }
+
+  const result = await response.json();
+  const matches = Array.isArray(result.users)
+    ? result.users.filter(user =>
+        typeof user.$id === 'string' &&
+        typeof user.email === 'string' &&
+        user.email.trim().toLowerCase() === email
+      )
+    : [];
+
+  if (matches.length !== 1) {
+    throw new Error(
+      matches.length === 0
+        ? `No Appwrite Auth account matches ${email} for Moxie member ${member.userID}.`
+        : `More than one Appwrite Auth account matched ${email}; member ${member.userID} was not notified.`
+    );
+  }
+
+  return matches[0].$id;
+}
+
 async function createNotification({
   endpoint,
   databaseId,
   headers,
   member,
+  ownerId,
   organizationName,
   title
 }) {
-  const ownerReadPermissions = (
-    Array.isArray(member.$permissions)
-      ? member.$permissions
-      : []
-  )
-    .filter(permission =>
-      typeof permission === 'string' &&
-      /^read\("user:[^"]+"\)$/.test(permission)
-    );
-
-  const uniquePermissions = [...new Set(ownerReadPermissions)];
-
-  if (uniquePermissions.length !== 1) {
-    throw new Error(
-      `Member ${member.userID} is missing a unique owner read permission.`
-    );
-  }
-
-  const ownerReadPermission = uniquePermissions[0];
-  const ownerId = ownerReadPermission.match(
-    /^read\("user:([^"]+)"\)$/
-  )?.[1];
-
-  if (!ownerId) {
-    throw new Error(
-      `Member ${member.userID} is missing a unique owner read permission.`
-    );
-  }
-
   const permissions = [
-    ownerReadPermission,
+    `read("user:${ownerId}")`,
     `update("user:${ownerId}")`,
     `delete("user:${ownerId}")`
   ];
@@ -312,63 +340,75 @@ export default async function handler(req, res) {
   }
 
   let notificationsSent = 0;
+  let membersFound = 0;
   const warnings = [];
 
   try {
-    const members = await getRows(
+    const memberships = await getRows(
       rowsUrl(
         endpoint,
         databaseId,
         'org_members',
-        [equalQuery('orgID', [organization.orgID])]
+        [equalQuery('orgID', [organization.orgID])],
+        300
       ),
       headers,
       'Organization member lookup failed'
     );
 
+    // Deduplicate memberships so each volunteer receives one alert.
+    const invalidMemberships = memberships.filter(
+      membership => !Number.isSafeInteger(membership.userID)
+    ).length;
+
+    const memberUserIDs = [...new Set(
+      memberships
+        .map(membership => membership.userID)
+        .filter(userID => Number.isSafeInteger(userID))
+    )];
+
+    membersFound = memberUserIDs.length;
+
+    if (invalidMemberships) {
+      warnings.push(`${invalidMemberships} organization membership row(s) have an invalid userID.`);
+    }
+
     const organizationName =
-      organization.org_name ||
-      organization.name ||
-      'Your organization';
+      organization.org_name || organization.name || 'Your organization';
 
-    for (const membership of members) {
-      if (!Number.isSafeInteger(membership.userID)) {
-        warnings.push(
-          'An organization member has an invalid Moxie userID.'
-        );
-        continue;
-      }
-
+    for (const userID of memberUserIDs) {
       try {
-        // Retrieve the member's user row and its Appwrite permissions.
         const userRows = await getRows(
           rowsUrl(
             endpoint,
             databaseId,
             'users',
-            [equalQuery('userID', [membership.userID])],
+            [equalQuery('userID', [userID])],
             2
           ),
           headers,
-          `User lookup failed for member ${membership.userID}`
+          `User lookup failed for member ${userID}`
         );
 
-        const member = userRows.find(
-          row => row.userID === membership.userID
-        );
+        const member = userRows.find(row => row.userID === userID);
 
         if (!member) {
-          warnings.push(
-            `Could not find the Moxie user record for member ${membership.userID}.`
-          );
+          warnings.push(`Could not find the Moxie user record for member ${userID}.`);
           continue;
         }
+
+        const ownerId = await getAppwriteAccountId(
+          endpoint,
+          headers,
+          member
+        );
 
         await createNotification({
           endpoint,
           databaseId,
           headers,
           member,
+          ownerId,
           organizationName,
           title
         });
@@ -378,9 +418,15 @@ export default async function handler(req, res) {
         warnings.push(
           error instanceof Error
             ? error.message
-            : `Could not notify member ${membership.userID}.`
+            : `Could not notify member ${userID}.`
         );
       }
+    }
+
+    if (memberUserIDs.length === 0 && invalidMemberships === 0) {
+      warnings.push(
+        'No volunteers are currently listed as members of this organization, so no notifications were sent.'
+      );
     }
   } catch (error) {
     warnings.push(
@@ -392,6 +438,7 @@ export default async function handler(req, res) {
 
   return sendJson(res, 201, {
     announcement,
+    membersFound,
     notificationsSent,
     notificationWarning: warnings.join(' ')
   });

@@ -48,3 +48,48 @@
   .toast{bottom:calc(82px + env(safe-area-inset-bottom))}
   .install-nudge{bottom:calc(82px + env(safe-area-inset-bottom))}
 }
+
+
+/* Moxie light palette — warm stone, dusty rose and deep plum. Dark mode keeps its original tokens. */
+:root {
+  color: #2d1b39;
+  background: #e8ded9;
+  --ink: #2d1b39;
+  --muted: #796f70;
+  --paper: #e8ded9;
+  --panel: #f7f2ef;
+  --line: #d8cac4;
+  --plum: #321d40;
+  --plum2: #604766;
+  --rose: #c2aea9;
+  --lilac: #eee5e1;
+  --shadow: 0 12px 32px rgba(48, 29, 55, .075);
+}
+html:not([data-theme="dark"]) body,
+html:not([data-theme="dark"]) .app-shell { background: var(--paper); }
+html:not([data-theme="dark"]) .sidebar,
+html:not([data-theme="dark"]) .topbar { background: #f3ece8; }
+html:not([data-theme="dark"]) .nav-link.active,
+html:not([data-theme="dark"]) .stat-icon,
+html:not([data-theme="dark"]) .notification-icon,
+html:not([data-theme="dark"]) .org-mark,
+html:not([data-theme="dark"]) .empty-icon,
+html:not([data-theme="dark"]) .date-tile { background: #e9dcd7; }
+html:not([data-theme="dark"]) .impact-note { background: linear-gradient(130deg, #e4d5d1, #f0e5df); color: #3b2942; }
+html:not([data-theme="dark"]) .welcome-banner { background: linear-gradient(112deg, #321d40 0%, #503956 68%, #806a78 100%); }
+html:not([data-theme="dark"]) .category-pill,
+html:not([data-theme="dark"]) .save-btn { background: rgba(248, 243, 240, .96); color: #382341; }
+html:not([data-theme="dark"]) .save-btn.saved { background: #382341; color: #fff; }
+html:not([data-theme="dark"]) .primary-btn,
+html:not([data-theme="dark"]) .profile-form > .primary-btn,
+html:not([data-theme="dark"]) .feature-panel .primary-btn,
+html:not([data-theme="dark"]) .primary-btn.full { background: #321d40; color: #fff8f4; }
+html:not([data-theme="dark"]) .banner-btn { background: #f1e7e3; color: #321d40; }
+html:not([data-theme="dark"]) .top-avatar,
+html:not([data-theme="dark"]) .avatar,
+html:not([data-theme="dark"]) .profile-avatar { background: #d9c5c0; color: #382341; }
+html:not([data-theme="dark"]) .toast { background: #321d40; }
+html:not([data-theme="dark"]) .install-nudge { background: #321d40; color: #fff8f4; }
+html:not([data-theme="dark"]) .install-nudge button:not(.icon-btn) { background: #e6d5d0; color: #321d40; }
+html:not([data-theme="dark"]) .auth-visual { background-image: linear-gradient(0deg, rgba(45, 27, 57, .84), rgba(45, 27, 57, .34)), url('/hero.jpg'); }
+html:not([data-theme="dark"]) .mobile-tab-bar { background: color-mix(in srgb, #f7f2ef 93%, transparent); }

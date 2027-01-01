@@ -23,6 +23,9 @@ import CommunityHelp from './components/CommunityHelp';
 import MoxieChat from './components/MoxieChat';
 
 type Page = 'overview'|'notifications'|'browse'|'match'|'bookmarks'|'calendar'|'events'|'opportunity'|'organizations'|'my-organizations'|'organization'|'help'|'faq'|'community-help'|'profile'|'org-opportunities'|'volunteers'|'reports'|'announcements';
+type MobileMenu = 'home'|'discover'|'activity'|'profile'|'create'|null;
+type MobileMenuItem = { label:string; page:Page; Icon:typeof Home };
+type MobileMenuGroup = { key:Exclude<MobileMenu,'create'|null>; label:string; Icon:typeof Home; items:MobileMenuItem[] };
 const volunteerNav = [
   { group:'Home', items:[['Dashboard','overview',Home],['Notifications','notifications',Bell]] },
   { group:'Discover', items:[['Browse Events','browse',Compass],['Volunteer Match','match',Sparkles],['Bookmarks','bookmarks',Bookmark]] },
@@ -36,6 +39,18 @@ const orgNav = [
   { group:'Support', items:[['FAQ','faq',CircleHelp],['Chat with Moxie','help',MessageCircle],['Community Help','community-help',MessageCircle]] },
   { group:'Account', items:[['Organization profile','profile',Building2]] }
 ] as const;
+const volunteerMobileGroups:MobileMenuGroup[] = [
+  {key:'home',label:'Home',Icon:Home,items:[{label:'Dashboard',page:'overview',Icon:Home},{label:'Notifications',page:'notifications',Icon:Bell}]},
+  {key:'discover',label:'Discover',Icon:Compass,items:[{label:'Browse events',page:'browse',Icon:Compass},{label:'Volunteer match',page:'match',Icon:Sparkles},{label:'Bookmarks',page:'bookmarks',Icon:Bookmark},{label:'Organizations',page:'organizations',Icon:Building2}]},
+  {key:'activity',label:'Activity',Icon:CalendarDays,items:[{label:'Calendar',page:'calendar',Icon:CalendarDays},{label:'My events',page:'events',Icon:CheckCircle2},{label:'My organizations',page:'my-organizations',Icon:Building2}]},
+  {key:'profile',label:'Profile',Icon:UserRound,items:[{label:'My profile',page:'profile',Icon:UserRound},{label:'Chat with Moxie',page:'help',Icon:MessageCircle},{label:'FAQ',page:'faq',Icon:CircleHelp},{label:'Community help',page:'community-help',Icon:CircleHelp}]}
+];
+const orgMobileGroups:MobileMenuGroup[] = [
+  {key:'home',label:'Home',Icon:Home,items:[{label:'Dashboard',page:'overview',Icon:Home},{label:'Notifications',page:'notifications',Icon:Bell}]},
+  {key:'discover',label:'Manage',Icon:BriefcaseBusiness,items:[{label:'Events',page:'org-opportunities',Icon:CalendarDays},{label:'Volunteers',page:'volunteers',Icon:Users},{label:'Announcements',page:'announcements',Icon:Bell}]},
+  {key:'activity',label:'Community',Icon:MessageCircle,items:[{label:'Chat with Moxie',page:'help',Icon:MessageCircle},{label:'Community help',page:'community-help',Icon:CircleHelp},{label:'FAQ',page:'faq',Icon:CircleHelp}]},
+  {key:'profile',label:'Profile',Icon:Building2,items:[{label:'Organization profile',page:'profile',Icon:Building2}]}
+];
 const fmtDate = (value?: string) => value ? new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : 'Date to be announced';
 const field = (row: Row | null, key: string, fallback = '') => row?.[key] == null ? fallback : String(row[key]);
 const attendeeCount = (signup:Row) => {
@@ -52,6 +67,8 @@ export default function App() {
   const [page,setPage] = useState<Page>('overview');
   const [profile,setProfile] = useState<Row|null>(null);
   const [mobileNav,setMobileNav] = useState(false);
+  const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
+  const [mobileMenu,setMobileMenu] = useState<MobileMenu>(null);
   const [dark,setDark] = useState(false);
   const [toast,setToast] = useState('');
   const [installPrompt,setInstallPrompt] = useState<any>(null);
@@ -91,13 +108,14 @@ export default function App() {
     }finally{setSignupBusy(false)}
   };
   const nav = user?.role==='org'?orgNav:volunteerNav;
+  const mobileGroups = user?.role==='org'?orgMobileGroups:volunteerMobileGroups;
 
   if(authLoading) return <div className="loading-screen"><img src="/moxie-logo.png"/><span className="spinner"/>Preparing your Moxie space…</div>;
   if(!configReady) return <ConfigScreen/>;
   if(!user) return <AuthScreen onLogin={onLogin} notify={notify} initialError={authIssue}/>;
 
   return <div className="app-shell">
-    <aside className={`sidebar ${mobileNav?'sidebar-open':''}`}>
+    <aside className={`sidebar ${mobileNav?'sidebar-open':''} ${sidebarCollapsed?'sidebar-collapsed':''}`}>
       <div className="brand-row"><img src="/moxie-logo.png" alt="Moxie"/><button className="icon-btn mobile-close" onClick={()=>setMobileNav(false)}><X/></button></div>
 
       <div className="user-mini"><div className="avatar">{(profile?.first_name||profile?.org_name||user.email).toString().slice(0,1).toUpperCase()}</div><div className="user-mini-copy"><strong>{profile?.first_name?`${profile.first_name} ${field(profile,'last_name')}`:field(profile,'org_name',user.email.split('@')[0])}</strong><span>{user.role==='org'?'Organization':'Volunteer'}</span></div><ChevronDown size={15}/></div>
@@ -106,13 +124,68 @@ export default function App() {
     </aside>
     {mobileNav&&<button className="scrim" aria-label="Close navigation" onClick={()=>setMobileNav(false)}/>}
     <main className="main-area">
-      <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-btn" onClick={()=>setMobileNav(true)}><Menu/></button><div className="breadcrumb">Moxie <span>/</span> <b>{pageLabel(page)}</b></div></div><div className="topbar-actions"><button className="icon-btn" title="Notifications" onClick={()=>setPage('notifications')}><Bell size={19}/></button><button className="top-avatar" onClick={()=>setPage('profile')}>{(profile?.first_name||profile?.org_name||user.email).toString().slice(0,1).toUpperCase()}</button></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-btn" aria-label="Toggle navigation" onClick={()=>{if(window.matchMedia('(max-width: 760px)').matches)setMobileNav(true);else setSidebarCollapsed(value=>!value)}}><Menu/></button><div className="breadcrumb">Moxie <span>/</span> <b>{pageLabel(page)}</b></div></div><div className="topbar-actions"><button className="icon-btn" title="Notifications" onClick={()=>setPage('notifications')}><Bell size={19}/></button><button className="top-avatar" onClick={()=>setPage('profile')}>{(profile?.first_name||profile?.org_name||user.email).toString().slice(0,1).toUpperCase()}</button></div></header>
       <div className="page-wrap"><PageContent page={page} user={user} profile={profile} setProfile={setProfile} notify={notify} setPage={setPage} onRequestSignup={opportunity=>{setSignupError('');setSignupOpportunity(opportunity)}} signupRevision={signupRevision}/></div>
     </main>
+    <MobileNavigation
+      groups={mobileGroups}
+      page={page}
+      menu={mobileMenu}
+      isOrganization={user.role==='org'}
+      onToggle={setMobileMenu}
+      onNavigate={nextPage=>{setPage(nextPage);setMobileMenu(null);setMobileNav(false)}}
+    />
     {toast&&<div className="toast"><Check size={17}/>{toast}</div>}
     {installPrompt&&<div className="install-nudge"><span>Install Moxie on your phone for quick access.</span><button onClick={async()=>{await installPrompt.prompt();setInstallPrompt(null)}}>Install</button><button className="icon-btn" onClick={()=>setInstallPrompt(null)}><X size={16}/></button></div>}
     {signupOpportunity&&user.role==='volunteer'&&<GroupSignupDialog opportunity={signupOpportunity} busy={signupBusy} error={signupError} onClose={()=>{if(!signupBusy){setSignupOpportunity(null);setSignupError('')}}} onSubmit={submitGroupSignup}/>}
   </div>;
+}
+function LandingPage({onLogin,onSignUp}:{onLogin:()=>void;onSignUp:()=>void}){
+ const photos=['bgpic1.jpg','bgpic2.jpg','bgpic3.jpg','bgpic4.jpg','bgpic5.jpg'];
+ const [activePhoto,setActivePhoto]=useState(0);
+ useEffect(()=>{
+  const interval=window.setInterval(()=>setActivePhoto(current=>(current+1)%photos.length),6000);
+  return ()=>window.clearInterval(interval);
+ },[]);
+ return <main className="landing-page">
+  <div className="landing-photo-stack" aria-hidden="true">
+   {photos.map((photo,index)=><div key={photo} className={`landing-photo ${index===activePhoto?'is-active':''}`} style={{backgroundImage:`url('/images/${photo}')`}}/>)}
+  </div>
+  <header className="landing-header"><img src="/moxie-logo.png" alt="Moxie"/></header>
+  <section className="landing-content" aria-labelledby="landing-title">
+   <div className="landing-kicker"><HeartHandshake size={16}/> COMMUNITY STARTS WITH YOU</div>
+   <h1 id="landing-title">A little moxie goes a <em>long way.</em></h1>
+   <p>Find your people, discover meaningful ways to help, and make good things happen in your community.</p>
+   <div className="landing-actions">
+    <button type="button" className="landing-login" onClick={onLogin}>Log in <ArrowRight size={17}/></button>
+    <button type="button" className="landing-signup" onClick={onSignUp}>Sign Up <Sparkles size={16}/></button>
+   </div>
+  </section>
+  <div className="landing-footer"><span>Good things happen together.</span><span>For volunteers and organizations</span></div>
+ </main>;
+}
+function MobileNavigation({groups,page,menu,isOrganization,onToggle,onNavigate}:{groups:MobileMenuGroup[];page:Page;menu:MobileMenu;isOrganization:boolean;onToggle:(menu:MobileMenu)=>void;onNavigate:(page:Page)=>void}){
+ const createItems:MobileMenuItem[]=isOrganization
+  ?[{label:'Create an event',page:'org-opportunities',Icon:CalendarDays},{label:'Create an announcement',page:'announcements',Icon:Bell}]
+  :[{label:'Sign up a group',page:'browse',Icon:Users},{label:'Join an organization',page:'organizations',Icon:Building2}];
+ const selectedGroup=groups.find(group=>group.key===menu);
+ const selectedItems=menu==='create'?createItems:selectedGroup?.items;
+ const menuLabel=menu==='create'?'Quick actions':selectedGroup?.label;
+ return <nav className="mobile-tab-bar" aria-label="Primary navigation">
+  {menu&&<section className="mobile-tab-popover" id="mobile-navigation-menu" aria-label={menuLabel}>
+   <div className="mobile-tab-popover-heading">{menuLabel}</div>
+   <div className="mobile-tab-popover-items">{selectedItems?.map(({label,page:nextPage,Icon})=><button type="button" className="mobile-tab-option" key={label} onClick={()=>onNavigate(nextPage)}><Icon size={18}/><span>{label}</span><ArrowRight size={14}/></button>)}</div>
+  </section>}
+  {groups.slice(0,2).map(group=>{
+   const active=group.items.some(item=>item.page===page)||(page==='opportunity'&&group.key==='discover');
+   return <button type="button" key={group.key} className={`mobile-tab ${active?'active':''} ${menu===group.key?'menu-open':''}`} aria-label={group.label} aria-expanded={menu===group.key} aria-controls="mobile-navigation-menu" onClick={()=>onToggle(menu===group.key?null:group.key)}><group.Icon size={20} strokeWidth={active?2.4:1.9}/><span>{group.label}</span></button>;
+  })}
+  <button type="button" className={`mobile-tab mobile-tab-create ${menu==='create'?'menu-open':''}`} aria-label="Create" aria-expanded={menu==='create'} aria-controls="mobile-navigation-menu" onClick={()=>onToggle(menu==='create'?null:'create')}><Plus size={23}/></button>
+  {groups.slice(2).map(group=>{
+   const active=group.items.some(item=>item.page===page);
+   return <button type="button" key={group.key} className={`mobile-tab ${active?'active':''} ${menu===group.key?'menu-open':''}`} aria-label={group.label} aria-expanded={menu===group.key} aria-controls="mobile-navigation-menu" onClick={()=>onToggle(menu===group.key?null:group.key)}><group.Icon size={20} strokeWidth={active?2.4:1.9}/><span>{group.label}</span></button>;
+  })}
+ </nav>;
 }
 function WelcomeBanner({name,isOrganization,onAction}:{name:string;isOrganization:boolean;onAction:()=>void}) {
  const photos=['bgpic1.jpg','bgpic2.jpg','bgpic3.jpg','bgpic4.jpg','bgpic5.jpg'];
@@ -174,7 +247,9 @@ function GroupSignupDialog({opportunity,busy,error,onClose,onSubmit}:{opportunit
  </div>;
 }
 function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;notify:(s:string)=>void;initialError:string}){
- const [mode,setMode]=useState<'login'|'register'|'activate'>(()=>new URLSearchParams(window.location.search).has('activate')?'activate':'login');
+ const activationRequested=new URLSearchParams(window.location.search).has('activate');
+ const [mode,setMode]=useState<'login'|'register'|'activate'>(activationRequested?'activate':'login');
+ const [showLanding,setShowLanding]=useState(!activationRequested);
  const [role,setRole]=useState<'volunteer'|'org'>('volunteer');
  const [name,setName]=useState('');
  const [email,setEmail]=useState('');
@@ -249,7 +324,7 @@ function AuthScreen({onLogin,notify,initialError}:{onLogin:(u:MoxieUser)=>void;n
    setError(err instanceof Error?err.message:'Could not activate this account.');
   }finally{setBusy(false)}
  };
- return <div className="auth-layout"><div className="auth-visual"><div className="auth-visual-slides" aria-hidden="true">{['bgpic1.jpg','bgpic2.jpg','bgpic3.jpg','bgpic4.jpg','bgpic5.jpg'].map((picture,index)=><div key={picture} className={`auth-visual-slide ${index===welcomeSlide?'is-active':''}`} style={{backgroundImage:`url('/images/${picture}')`}}/>)}</div><div className="auth-visual-logo"><img src="/moxie-logo.png" alt="Moxie"/></div></div><div className="auth-panel"><div className="auth-card"><div className="mobile-brand"><img src="/moxie-logo.png"/></div><div className="eyebrow">{mode==='activate'?'VOLUNTEER INVITATION':`WELCOME ${mode==='login'?'BACK':'TO MOXIE'}`}</div><h2>{mode==='login'?'Welcome Back':mode==='register'?'Create your account':'Activate your account'}</h2><p className="muted">{mode==='login'?'Log in to continue your volunteer journey.':mode==='register'?'A little moxie goes a long way.':'Enter the email and one-time code from your organization.'}</p>{initialError&&mode!=='activate'&&<div className="error-box">{initialError}</div>}
+ return showLanding?<LandingPage onLogin={()=>{setMode('login');setShowLanding(false)}} onSignUp={()=>{setMode('register');setShowLanding(false)}}/>:<div className="auth-layout"><div className="auth-visual"><div className="auth-visual-slides" aria-hidden="true">{['bgpic1.jpg','bgpic2.jpg','bgpic3.jpg','bgpic4.jpg','bgpic5.jpg'].map((picture,index)=><div key={picture} className={`auth-visual-slide ${index===welcomeSlide?'is-active':''}`} style={{backgroundImage:`url('/images/${picture}')`}}/>)}</div><div className="auth-visual-logo"><img src="/moxie-logo.png" alt="Moxie"/></div></div><div className="auth-panel"><div className="auth-card"><div className="mobile-brand"><img src="/moxie-logo.png"/></div><button type="button" className="landing-back" onClick={()=>setShowLanding(true)} aria-label="Back to welcome page"><ArrowLeft size={16}/> Moxie home</button><div className="eyebrow">{mode==='activate'?'VOLUNTEER INVITATION':`WELCOME ${mode==='login'?'BACK':'TO MOXIE'}`}</div><h2>{mode==='login'?'Welcome Back':mode==='register'?'Create your account':'Activate your account'}</h2><p className="muted">{mode==='login'?'Log in to continue your volunteer journey.':mode==='register'?'A little moxie goes a long way.':'Enter the email and one-time code from your organization.'}</p>{initialError&&mode!=='activate'&&<div className="error-box">{initialError}</div>}
  {mode==='register'&&<div className="role-switch"><button className={role==='volunteer'?'selected':''} onClick={()=>setRole('volunteer')} type="button">Volunteer</button><button className={role==='org'?'selected':''} onClick={()=>setRole('org')} type="button">Organization</button></div>}
  {mode==='activate'?<form onSubmit={activate}>
   <label>Email address<input type="email" autoComplete="email" value={email} onChange={event=>{setEmail(event.target.value);setVerified(null)}} placeholder="you@example.com" required/></label>
@@ -556,7 +631,7 @@ function OrganizationDashboard({organization,opportunities,signups,signupError,o
  const upcoming=opportunities.filter(opportunity=>!opportunity.event_date||new Date(String(opportunity.event_date)).getTime()>=Date.now());
  const signupCount=opportunities.reduce((total,opportunity)=>total+signups.filter(signup=>String(signup.opportunityID)===String(opportunity.opportunityID)).reduce((count,signup)=>count+attendeeCount(signup),0),0);
  const hours=signups.reduce((total,signup)=>total+Number(signup.hours_logged||0),0);
- return <><PageHeading eyebrow="ORGANIZATION WORKSPACE" title={`Welcome, ${field(organization,'org_name','organization')}`} subtitle="Your impact at a glance. Manage events and connect with volunteers." action={<button type="button" className="primary-btn org-dashboard-create" onClick={onEvents}>Create an event <Plus size={16}/></button>}/>
+ return <><WelcomeBanner name={field(organization,'org_name','')} isOrganization onAction={onEvents}/>
   <div className="org-dashboard-stats">
    <Stat icon={BriefcaseBusiness} label="Published opportunities" value={opportunities.length}/>
    <Stat icon={CalendarDays} label="Upcoming events" value={upcoming.length}/>

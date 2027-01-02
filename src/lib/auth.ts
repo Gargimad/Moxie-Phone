@@ -199,3 +199,8 @@ export async function signUp(input: {
 export async function signOut() {
   await account.deleteSession({ sessionId: 'current' });
 }
+
+//These 2 are the primary documents that the tf-idf algorithm uses
+const PROFILE_FIELDS = ['interests', 'interest', 'skills', 'bio', 'career_cluster', 'career_clusters',
+  'career_interest', 'preferred_categories', 'availability', 'description', 'org_name', 'mission'];
+const OPPORTUNITY_FIELDS = ['title', 'description', 'category', 'city', 'state', 'location'];
